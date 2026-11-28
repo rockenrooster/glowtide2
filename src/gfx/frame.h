@@ -15,6 +15,6 @@ struct FrameUniforms {
     V4 laneA, laneB, laneC;
     V4 shake;
 };
-static_assert(sizeof(FrameUniforms) == 64 + 16 * 22, "std140 layout");
+static_assert(sizeof(FrameUniforms) == 64 + 16 * 21, "std140 layout");
 
 }  // namespace g2

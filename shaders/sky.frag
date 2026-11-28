@@ -24,17 +24,22 @@ void main() {
     highp vec2 uv = vUV;
     float t = uTime.x;
     float h = clamp(uv.y, 0.0, 1.0);
-    vec3 c = mix(uSkyHorizon.rgb, uSkyTop.rgb, smoothstep(0.3, 1.0, h));
+    // The camera looks down on a causeway over a void: the bottom of the frame is the deep below, the top the far haze
+    // toward the horizon, where the low sun burns behind the mountain.
+    vec3 deep = uSkyTop.rgb * 0.7 + uFog.rgb * 0.12;
+    vec3 c = mix(deep, uSkyHorizon.rgb * 0.7, smoothstep(0.25, 1.05, h));
     highp vec2 d = (uv - uSun.xy) * vec2(uScreen.x * uScreen.w, 1.0);
     float r = length(d);
-    c += uSkyGlow.rgb * (exp(-r / max(uSun.z, 0.01)) * 1.4 + exp(-r * 22.0) * 3.0);
+    c += uSkyGlow.rgb * (exp(-r / max(uSun.z * 0.45, 0.01)) * 0.8 + exp(-r * 22.0) * 2.5);
+    c += uSkyGlow.rgb * 0.25 * exp(-abs(uv.y - uSun.y + 0.06) * 8.0);
     float cover = uWorld.z;
-    if (cover > 0.01) {
-        highp vec2 q = vec2(uv.x * 2.2 + t * 0.012, uv.y * 5.5);
+    if (cover > 0.01) {  // a sea of cloud in the deep, drifting; its tops catch the glow
+        highp vec2 q = vec2(uv.x * 2.2 + t * 0.012, uv.y * 4.5 - t * 0.004);
         float n = fbm2(q * 1.6) * 0.75 + fbm2(q * 4.1 + vec2(t * 0.02, 0.0)) * 0.35;
-        float cl = smoothstep(0.55 - cover * 0.35, 0.95, n) * smoothstep(0.15, 0.5, h) * (1.0 - smoothstep(0.85, 1.0, h));
-        vec3 lit = mix(uSkyHorizon.rgb * 1.25, uSkyGlow.rgb, 0.35) + uSkyGlow.rgb * 0.4 * exp(-r * 3.0);
-        c = mix(c, lit, cl * 0.75);
+        float cl = smoothstep(0.55 - cover * 0.35, 0.95, n) * (1.0 - smoothstep(0.7, 0.95, h));
+        vec3 body = mix(uSkyTop.rgb * 1.3, uFog.rgb * 0.8, h);
+        vec3 lit = body + uSkyGlow.rgb * 0.35 * exp(-r * 2.5) * smoothstep(0.55, 0.95, n);
+        c = mix(c, lit, cl * 0.7);
     }
     if (uSun.w > 0.0) {
         highp vec2 g = floor(uv * uScreen.xy / 3.0);

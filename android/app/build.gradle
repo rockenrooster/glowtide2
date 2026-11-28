@@ -20,7 +20,7 @@ android {
         // GitHub builds number themselves (the commit count): Android and the in-app updater know "newer" by it. Local
         // builds stay at 1 and never ask GitHub.
         versionCode((gtBuildNumber as int) > 0 ? (gtBuildNumber as int) : 1)
-        versionName '0.2.0'  // (CMakeLists.txt's project VERSION)
+        versionName '1.0.0'  // (CMakeLists.txt's project VERSION)
         ndk {
             abiFilters 'arm64-v8a'
         }

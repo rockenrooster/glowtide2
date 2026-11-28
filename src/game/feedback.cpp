@@ -7,18 +7,23 @@
 namespace g2 {
 
 using namespace audio;
-
-int ladderNote(const sim::Gate& g) { return clampv(2 * int(g.row) + (int(g.k) - 2), 0, 10); }
+using namespace sim;
 
 void Feedback::play(int sound, float gain, float pan, float pitch, float delay) {
     if (!sound_ || !mixer_) return;
-    mixer_->play(sound, gain, pan, pitch, delay);
+    mixer_->play(sound, gain, clampv(pan, -1.0f, 1.0f), pitch, delay);
+}
+
+bool Feedback::every(float& last, float time, float gap) {
+    if (time - last < gap && time >= last) return false;
+    last = time;
+    return true;
 }
 
 void Feedback::haptic(int kind, float) {
     if (!haptics_) return;
-    // At most twelve a second of wall-clock time (GAME_DESIGN 13), slow motion included: the oldest of the last
-    // twelve must be a second old (1.05 s: the pulses go out with the next frame, a few ms later).
+    // At most twelve a second of wall-clock time (GD 17), slow motion included: the oldest of the last twelve must be a
+    // second old (1.05 s: the pulses go out with the next frame, a few ms later).
     const double now = nowSeconds();
     if (hapticTimes_[hapticHead_] != 0 && now - hapticTimes_[hapticHead_] < 1.05) return;
     hapticTimes_[hapticHead_] = now;
@@ -35,164 +40,245 @@ int Feedback::takeHaptics(int* out, int max) {
 
 void Feedback::star(int k) { play(kSndStar0 + clampv(k, 0, 2), 0.7f, 0); }
 void Feedback::uiTap() { play(kSndUiTap, 0.5f, 0); }
+void Feedback::card() { play(kSndChime, 0.35f, 0.3f, 0.75f); }
 
-void Feedback::setTide(i64 tide, bool hushed) {
+void Feedback::setTide(i64 tide, i64 P) {
     if (!mixer_) return;
-    const float x = tide > 1 ? float(std::log10(double(tide))) / 4.0f : 0.0f;
-    mixer_->setIntensity(hushed ? -1.0f : clampv(x, 0.0f, 1.0f));
+    const double rel = double(tide) / double(maxv<i64>(1, P));
+    const float x = rel > 1 ? float(std::log10(rel)) / 4.0f : 0.0f;
+    mixer_->setIntensity(clampv(x, 0.0f, 1.0f));
 }
 
-void Feedback::onTick(const sim::World& w, float t) {
-    const float hs = 1.0f / sim::kHW;
-    auto rnd = [this]() {
+void Feedback::reset(const LevelDef& d) {
+    // The pop ladder's row of each gate (GD 16): rows counted from the lantern, gates within half a metre share one.
+    for (int g = 0; g < d.gateCount; ++g) {
+        int row = 0;
+        float zs[kMaxGates];
+        int nz = 0;
+        for (int h = 0; h < d.gateCount; ++h) {
+            if (d.gates[h].z >= d.gates[g].z - 0.5f) continue;
+            bool seen = false;
+            for (int k = 0; k < nz; ++k) seen = seen || std::fabs(zs[k] - d.gates[h].z) < 0.5f;
+            if (!seen) zs[nz++] = d.gates[h].z;
+        }
+        row = nz;
+        gateRow_[g] = u8(minv(row, 5));
+        gateNoteAt_[g] = -1;
+    }
+    lastPip_ = lastChip_ = lastPop_ = lastThump_ = lastTink_ = lastPff_ = lastTick_ = lastZap_ = lastGateHaptic_ = lastHit_ = lastBoom_ = -10;
+}
+
+void Feedback::onTick(const World& w, float t) {
+    auto pan = [](float x) { return x / 6.0f; };
+    auto rnd = [&]() {
         rng_ = rng_ * 1664525u + 1013904223u;
         return float(rng_ >> 8) / 16777216.0f;
     };
-    for (int e = 0; e < w.eventCount; ++e) {
-        const sim::Event& ev = w.events[e];
-        const float pan = clampv(ev.x * hs, -1.0f, 1.0f) * 0.7f;
-        switch (ev.type) {
-            case sim::kEvFire:
-                if (++shots_ % 2 == 0) play(kSndPip, 0.22f, pan, rnd() < 0.5f ? 1.0f : 1.0595f);
+    for (int i = 0; i < w.eventCount; ++i) {
+        const Event& e = w.events[i];
+        switch (e.type) {
+            case kEvFire:
+                if (every(lastPip_, t, 0.11f)) play(kSndPip, 0.12f, pan(w.launcherX), 0.95f + 0.1f * rnd());
                 break;
-            case sim::kEvGateMul: {
-                const int g = ev.a;
-                if (t - gateNoteAt_[g] >= 0.05f) {  // at most twenty a second per gate
-                    gateNoteAt_[g] = t;
-                    play(kSndLadder0 + ladderNote(w.def.gates[g]), minv(1.0f, 0.35f + 0.1f * float(ev.b)), pan);
+            case kEvBarrelFire:
+                if (e.a == kUCannon || e.a == kUMortar) {
+                    if (every(lastBoom_, t, 0.12f)) play(kSndBoom, 0.35f, pan(w.launcherX), 1.3f + 0.2f * rnd());
+                } else if (e.a == kURocket || e.a == kUComet) {
+                    play(kSndWhoosh, 0.25f, pan(w.launcherX), 1.2f);
+                } else if (e.a == kUArc || e.a == kUStatic) {
+                    if (every(lastZap_, t, 0.08f)) play(kSndZap, 0.25f, pan(w.launcherX), 1.2f);
+                } else if (e.a == kUFrostLance) {
+                    if (every(lastTick_, t, 0.1f)) play(kSndFreeze, 0.18f, pan(w.launcherX), 1.4f);
+                } else if (every(lastTick_, t, 0.08f)) {
+                    play(kSndTick, 0.25f, pan(w.launcherX), 0.8f + 0.3f * rnd());
                 }
-                if (t - lastGateHaptic_ >= 0.1f) {
-                    lastGateHaptic_ = t;
-                    haptic(kHapticLight, t);
+                break;
+            case kEvGatePass: {
+                const int g = clampv(e.a, 0, kMaxGates - 1);
+                if (t - gateNoteAt_[g] < 0.09f && t >= gateNoteAt_[g]) break;
+                gateNoteAt_[g] = t;
+                const float k = maxv(2.0f, float(e.v));
+                const int step = clampv(int(std::log2(k) + 0.5f) - 1, 0, 5);
+                const int note = clampv(2 * int(gateRow_[g]) + step, 0, 10);
+                const float gain = minv(0.75f, 0.35f + 0.08f * float(e.b));
+                play(kSndLadder0 + note, gain, pan(e.x));
+                if (k >= 20) {  // a chord instead of a note (GD 16)
+                    play(kSndLadder0 + minv(10, note + 2), gain * 0.7f, pan(e.x), 1.0f, 0.03f);
+                    play(kSndLadder0 + minv(10, note + 4), gain * 0.6f, pan(e.x), 1.0f, 0.06f);
+                }
+                if (every(lastGateHaptic_, t, 0.085f)) haptic(kHapticLight, t);
+                break;
+            }
+            case kEvGateDiv:
+                if (e.b > 0 && every(lastPff_, t, 0.12f)) play(kSndPff, 0.45f, pan(e.x), 0.9f);
+                break;
+            case kEvGateReveal: play(kSndChime, 0.4f, pan(e.x), 1.2f); break;
+            case kEvGateChange:
+                if (e.b == 5) play(kSndFreeze, 0.5f, pan(e.x));
+                else if (e.b == 6) play(kSndChime, 0.45f, pan(e.x), 1.5f);
+                else play(kSndCrack, 0.4f, pan(e.x), 1.2f);
+                break;
+            case kEvReservoir:
+                if (every(lastTink_, t, 0.07f)) play(kSndTink, 0.25f, pan(e.x), 1.2f + 0.3f * rnd());
+                break;
+            case kEvHit:
+                if (e.b == 1 || e.b == 2 || e.b == 5) {
+                    if (every(lastHit_, t, 0.07f)) play(kSndClang, 0.22f, pan(e.x), 0.9f + 0.3f * rnd());
+                } else if (e.b == 3 || e.b == 4) {
+                    if (every(lastHit_, t, 0.09f)) play(kSndPff, 0.25f, pan(e.x), 1.6f);
+                } else if (every(lastChip_, t, 0.05f)) {
+                    play(kSndChip, 0.22f, pan(e.x), 0.9f + 0.25f * rnd());
+                }
+                break;
+            case kEvKill: {
+                const bool big = (kEnemies[clampv(e.a, 0, kEKindsTotal - 1)].traits & kTBig) != 0;
+                if (big) {
+                    play(kSndShatterBig, 0.6f, pan(e.x));
+                    play(kSndBoom, 0.4f, pan(e.x), 0.8f);
+                    haptic(kHapticMedium, t);
+                } else if (every(lastPop_, t, 0.045f)) {
+                    play(kSndPopLow, 0.3f, pan(e.x), 0.9f + 0.3f * rnd());
                 }
                 break;
             }
-            case sim::kEvGateDiv:
-                if (ev.b > 0) play(kSndPff, 0.5f, pan);
+            case kEvSplash:
+                if (e.a == kUAcid || e.a == kUTidal) play(kSndSplash, 0.35f, pan(e.x));
+                else if (every(lastBoom_, t, 0.07f)) play(kSndBoom, 0.45f, pan(e.x), 1.0f + 0.2f * rnd());
                 break;
-            case sim::kEvClashCount:
-                if (t - lastTick_ >= 1.0f / 30.0f) {
-                    lastTick_ = t;
-                    play(kSndTick, minv(0.8f, 0.25f + 0.05f * float(ev.a)), (rnd() - 0.5f) * 0.6f, 0.8f + rnd() * 0.4f);
+            case kEvChain:
+                if (every(lastZap_, t, 0.06f)) play(kSndZap, 0.3f, pan(e.x), 1.0f + 0.3f * rnd());
+                break;
+            case kEvBeam:
+                if (e.a == kUAirstrike) play(kSndWhoosh, 0.6f, pan(e.x), 0.8f), play(kSndBoom, 0.6f, pan(e.x), 0.9f, 0.2f);
+                else if (every(lastZap_, t, 0.07f)) play(kSndLaser, e.a == kURailgun ? 0.5f : 0.25f, pan(e.x), e.a == kURailgun ? 0.7f : 1.3f);
+                break;
+            case kEvSpawn:
+                if (kEnemies[clampv(e.a, 0, kEKindsTotal - 1)].traits & kTBig) play(kSndRoar, 0.35f, pan(e.x), 1.3f);
+                break;
+            case kEvEnemyAct:
+                if (e.b == 7) play(kSndZap, 0.4f, pan(e.x), 0.7f);
+                else if (e.b == 4) play(kSndSplash, 0.25f, pan(e.x), 1.4f);
+                else if (e.b == 2) play(kSndLaser, 0.2f, pan(e.x), 2.0f);
+                else if (e.b == 3 || e.b == 9) play(kSndPopLow, 0.3f, pan(e.x), 0.7f);
+                break;
+            case kEvPool: play(kSndSplash, 0.3f, pan(e.x), 0.8f); break;
+            case kEvStrikeWarn:
+                if (every(lastTick_, t, 0.25f)) play(kSndAlarm, 0.25f, pan(e.x));
+                break;
+            case kEvStrike:
+                if (e.a == kStLightning) play(kSndZap, 0.6f, pan(e.x), 0.6f), play(kSndCrack, 0.5f, pan(e.x), 0.8f);
+                else if (e.a == kStIcicle) play(kSndFreeze, 0.5f, pan(e.x));
+                else if (e.a == kStAvalanche) play(kSndRumble, 0.6f, pan(e.x));
+                else play(kSndBoom, 0.55f, pan(e.x), 0.85f);
+                break;
+            case kEvMountainHit:
+                if (every(lastThump_, t, 0.11f)) {
+                    const double share = double(e.v) / double(maxv<i64>(1, w.m.hpMax));
+                    play(kSndThump, clampv(0.2f + float(share) * 60.0f, 0.2f, 0.6f), pan(e.x), 0.9f + 0.2f * rnd());
                 }
                 break;
-            case sim::kEvBarrierHit:
-                if (t - lastChip_ >= 0.1f) {
-                    lastChip_ = t;
-                    play(kSndChip, 0.5f, pan);
-                }
-                break;
-            case sim::kEvBarrierBreak:
-                play(kSndShatterSmall, 0.8f, pan);
+            case kEvMountainStage:
+                play(kSndCrack, 0.8f, 0);
+                play(kSndShatterBig, 0.7f, 0, 0.9f, 0.04f);
+                play(kSndRumble, 0.6f, 0);
+                if (mixer_) mixer_->duck(0.5f);
                 haptic(kHapticMedium, t);
                 break;
-            case sim::kEvSnuffed:
-                play(kSndPff, 0.4f, pan);
-                break;
-            case sim::kEvBruteDown:
-                play(kSndPopLow, 0.8f, pan);
-                haptic(kHapticMedium, t);
-                break;
-            case sim::kEvSpireHit:
-                if (t - lastThump_ >= 1.0f / 15.0f) {
-                    lastThump_ = t;
-                    play(kSndThump, minv(1.0f, 0.4f + 0.01f * float(ev.a)), pan * 0.5f);
-                }
-                if (t - lastPulseHaptic_ >= 0.125f) {
-                    lastPulseHaptic_ = t;
-                    haptic(kHapticLight, t);
-                }
-                break;
-            case sim::kEvSpireStage:
-                play(kSndCrack, 0.9f, 0);
-                haptic(kHapticMedium, t);
-                break;
-            case sim::kEvCoreHit:
-                play(kSndCoreHit, 1.0f, pan);
+            case kEvMountainPhase:
+                play(kSndRoar, 0.8f, 0);
+                play(kSndRumble, 0.7f, 0, 0.8f);
+                if (mixer_) mixer_->duck(0.8f);
                 haptic(kHapticStrong, t);
                 break;
-            case sim::kEvTideMark: {
-                const int base = ev.a >= 2500 ? 5 : ev.a >= 1000 ? 4 : ev.a >= 500 ? 3 : 2;
-                for (int k = 0; k < 5; ++k) play(kSndLadder0 + minv(10, base + k), 0.5f, 0, 1.0f, 0.04f * float(k));
-                haptic(kHapticDouble, t);
+            case kEvMountainMove:
+                if (e.b == 0 && (e.a == kMvLightning || e.a == kMvLightWall)) play(kSndZap, 0.3f, 0, 0.8f);
+                else if (e.b == 0 && (e.a == kMvAvalanche || e.a == kMvErupt)) play(kSndRumble, 0.4f, 0, 1.2f);
                 break;
-            }
-            case sim::kEvGeodeHit:
-                if (t - lastTink_ >= 1.0f / 15.0f) {  // at most fifteen a second, stepping up the ladder as its health falls
-                    lastTink_ = t;
-                    const float full = float(maxv<i32>(1, w.def.geodes[ev.a].hp));
-                    const int note = clampv(int(10.0f * (1.0f - float(w.geodeHp[ev.a]) / full)), 0, 10);
-                    play(kSndTink, 0.4f, pan, midiHz(float(kLadderMidi[note])) / midiHz(float(kLadderMidi[0])));
-                }
+            case kEvPartHit:
+                if (every(lastChip_, t, 0.06f)) play(kSndClang, 0.15f, pan(e.x), 0.7f);
                 break;
-            case sim::kEvPlateHit:
-                if (t - lastChip_ >= 0.1f) {
-                    lastChip_ = t;
-                    play(kSndChip, 0.5f, pan);
-                }
-                break;
-            case sim::kEvPlateBreak:
-                play(kSndShatterSmall, 0.8f, pan);
+            case kEvPartDown:
+                play(kSndShatterBig, 0.6f, pan(e.x));
+                play(kSndBoom, 0.5f, pan(e.x), 0.9f);
                 haptic(kHapticMedium, t);
                 break;
-            case sim::kEvGeodeOpen:
-                play(kSndGeodeOpen, 0.8f, pan);
-                haptic(kHapticDouble, t);
+            case kEvCoreHit:
+                play(kSndCoreHit, 0.75f, pan(e.x));
+                haptic(kHapticStrong, t);
                 break;
-            case sim::kEvGeodeLost:
-                if (ev.b == 0) play(kSndPff, 0.45f, pan);
-                break;
-            case sim::kEvBoon: {
-                // The boon's motif: three ladder notes, a shape each (lantern rises, quicken hurries, bright leaps, ward is a
-                // soft chord, kindle runs up with its labels, comet rises fast after a thump, hush falls).
-                static const int notes[7][3] = {{5, 7, 9}, {6, 6, 8}, {3, 6, 10}, {2, 4, 7}, {2, 5, 8}, {4, 7, 10}, {8, 5, 2}};
-                static const float gaps[7] = {0.09f, 0.05f, 0.12f, 0.0f, 0.08f, 0.06f, 0.14f};
-                if (ev.a >= 0 && ev.a < 7) {
-                    for (int k = 0; k < 3; ++k)
-                        play(kSndLadder0 + notes[ev.a][k], ev.a == 3 ? 0.4f : 0.55f, 0, 1.0f, 0.18f + gaps[ev.a] * float(k));
-                    if (ev.a == sim::kBoonWard) haptic(kHapticMedium, t);
-                    if (ev.a == sim::kBoonKindle) haptic(kHapticLight, t);
-                    if (ev.a == sim::kBoonComet) {
-                        play(kSndThump, 0.8f, 0, 1.0f, 0.1f);
-                        haptic(kHapticStrong, t);
-                    }
-                }
-                break;
-            }
-            case sim::kEvTwist: {  // a cue each (VARIETY_DESIGN 13), from the sounds the bank already has
-                static const int cue[sim::kTwistCount] = {kSndPulse, kSndThump, kSndTink, kSndPopLow, kSndChip, kSndGeodeOpen,
-                                                           kSndLadder0 + 7, kSndThump, kSndCrack, kSndThump};
-                const int ty = clampv(ev.b, 0, sim::kTwistCount - 1);
-                play(cue[ty], 0.7f, 0);
-                if (ty == sim::kTwistStampede || ty == sim::kTwistGeodeRain)
-                    for (int k = 1; k < 3; ++k) play(cue[ty], 0.55f, 0, 1.0f + 0.12f * float(k), 0.08f * float(k));
-                haptic(kHapticLight, t);
-                break;
-            }
-            case sim::kEvColossusStep:
-                if (ev.z < 16.0f) play(kSndThump, 0.35f, ev.x * hs, 0.7f);
-                break;
-            case sim::kEvCubDown:
-                play(kSndShatterSmall, 0.7f, ev.x * hs);
-                haptic(kHapticMedium, t);
-                break;
-            case sim::kEvWin:
-                play(kSndShatterBig, 1.0f, 0);
-                if (w.def.boss || w.def.kind == sim::kColossus) play(kSndShatterBig, 0.9f, 0, 0.94f, 0.12f);
-                play(kSndWinChord, 0.9f, 0, 1.0f, 0.35f);
-                if (mixer_ && sound_) mixer_->duck(1.5f);  // nothing to duck under with SOUND off
+            case kEvWin:
+                play(kSndRumble, 0.8f, 0, 0.7f);
+                play(kSndShatterBig, 0.8f, 0, 0.8f, 0.1f);
+                play(kSndWinChord, 0.75f, 0, 1.0f, 0.5f);
+                if (mixer_) mixer_->duck(1.2f);
                 haptic(kHapticWin, t);
                 break;
-            case sim::kEvLose:
-                play(kSndLose, 0.9f, 0);
-                if (mixer_ && sound_) mixer_->duck(1.5f);  // nothing to duck under with SOUND off
+            case kEvLose:
+                play(kSndLose, 0.7f, 0);
                 haptic(kHapticLose, t);
                 break;
-            default:
+            case kEvGeodeAppear: play(kSndTink, 0.35f, pan(e.x), 1.5f); break;
+            case kEvGeodeHit:
+            case kEvRingCharge:
+                if (every(lastTink_, t, 0.06f)) play(kSndTink, 0.25f, pan(e.x), 1.0f + 0.5f * rnd());
                 break;
+            case kEvPlateHit:
+                if (every(lastTink_, t, 0.07f)) play(kSndClang, 0.15f, pan(e.x), 1.4f);
+                break;
+            case kEvPlateBreak: play(kSndShatterSmall, 0.5f, pan(e.x)); break;
+            case kEvGeodeOpen:
+            case kEvRingOpen:
+                play(kSndGeodeOpen, 0.7f, pan(e.x));
+                haptic(kHapticDouble, t);
+                break;
+            case kEvGeodeLost: play(kSndPff, 0.4f, pan(e.x), 0.6f); break;
+            case kEvUpgrade: play(kSndChime, 0.55f, pan(e.x)); break;
+            case kEvWave: play(kSndHorn, 0.45f, 0); break;
+            case kEvTowerFire:
+                if (every(lastTick_, t, 0.06f)) {
+                    if (e.b == 4) play(kSndLaser, 0.15f, pan(e.x), 1.6f);
+                    else if (e.b == 3) play(kSndZap, 0.18f, pan(e.x), 1.3f);
+                    else if (e.b == 2) play(kSndWhoosh, 0.15f, pan(e.x), 1.6f);
+                    else play(kSndTick, 0.22f, pan(e.x), 1.2f);
+                }
+                break;
+            case kEvTowerHit: play(kSndClang, 0.25f, pan(e.x), 0.8f); break;
+            case kEvTowerDown: play(kSndShatterSmall, 0.6f, pan(e.x), 0.8f); break;
+            case kEvTowerUp: play(kSndClang, 0.4f, pan(e.x), 0.6f); break;
+            case kEvAlly:
+                if (e.b == 0) play(kSndThump, 0.5f, pan(e.x), 0.7f);
+                else if (e.b == 3) play(kSndWhoosh, 0.35f, pan(e.x), 0.9f);
+                else if (e.b == 4) play(kSndBoom, 0.7f, pan(e.x), 0.8f), play(kSndWhoosh, 0.5f, pan(e.x), 0.7f);
+                else if (e.b == 2 && every(lastTick_, t, 0.08f)) play(kSndLaser, 0.12f, pan(e.x), 1.8f);
+                break;
+            case kEvPower:
+                if (e.a == kUMeteor) play(kSndWhoosh, 0.5f, pan(e.x), 0.7f), play(kSndBoom, 0.8f, pan(e.x), 0.75f, 0.15f);
+                else if (e.a == kUTidal) play(kSndSplash, 0.7f, 0, 0.6f);
+                else if (e.a == kUSingularity) play(kSndRumble, 0.6f, pan(e.x), 1.6f);
+                else if (e.a == kUTimeWarp) play(kSndFreeze, 0.5f, 0, 0.6f);
+                else if (e.a == kUOverdrive) play(kSndChime, 0.4f, 0, 1.3f);
+                else play(kSndBoom, 0.5f, pan(e.x));
+                break;
+            case kEvBlessing:
+                play(kSndWinChord, 0.45f, 0, 1.5f);
+                play(kSndChime, 0.5f, 0);
+                break;
+            case kEvBarrierHit:
+                if (every(lastChip_, t, 0.07f)) play(kSndChip, 0.2f, pan(e.x), 0.8f);
+                break;
+            case kEvBarrierBreak: play(kSndShatterBig, 0.6f, pan(e.x), 1.1f); break;
+            case kEvBarrierRise: play(kSndRumble, 0.35f, pan(e.x), 1.4f); break;
+            case kEvMineBoom:
+                if (every(lastBoom_, t, 0.06f)) play(kSndBoom, 0.5f, pan(e.x), 1.1f);
+                break;
+            case kEvSpikeHit:
+                if (every(lastChip_, t, 0.08f)) play(kSndClang, 0.15f, pan(e.x), 1.6f);
+                break;
+            case kEvConvert: play(kSndPff, 0.3f, pan(e.x), 0.7f); break;
+            case kEvDawn: play(kSndWinChord, 0.6f, 0, 0.75f); break;
+            default: break;
         }
     }
-    setTide(w.tide, w.tickCount < w.hushUntil);
 }
 
 }  // namespace g2

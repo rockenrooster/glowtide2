@@ -37,6 +37,7 @@
     X(PFNGLCHECKFRAMEBUFFERSTATUSPROC, glCheckFramebufferStatus)                                               \
     X(PFNGLCLEARPROC, glClear)                                                                                 \
     X(PFNGLCLEARCOLORPROC, glClearColor)                                                                       \
+    X(PFNGLCLEARDEPTHFPROC, glClearDepthf)                                                                     \
     X(PFNGLCOLORMASKPROC, glColorMask)                                                                         \
     X(PFNGLCOMPILESHADERPROC, glCompileShader)                                                                 \
     X(PFNGLCREATEPROGRAMPROC, glCreateProgram)                                                                 \
@@ -56,12 +57,15 @@
     X(PFNGLDRAWARRAYSPROC, glDrawArrays)                                                                       \
     X(PFNGLDRAWARRAYSINSTANCEDPROC, glDrawArraysInstanced)                                                     \
     X(PFNGLDRAWELEMENTSPROC, glDrawElements)                                                                   \
+    X(PFNGLDRAWBUFFERSPROC, glDrawBuffers)                                                                     \
+    X(PFNGLDRAWELEMENTSINSTANCEDPROC, glDrawElementsInstanced)                                                 \
     X(PFNGLENABLEPROC, glEnable)                                                                               \
     X(PFNGLENABLEVERTEXATTRIBARRAYPROC, glEnableVertexAttribArray)                                             \
     X(PFNGLFINISHPROC, glFinish)                                                                               \
     X(PFNGLFLUSHPROC, glFlush)                                                                                 \
     X(PFNGLFRAMEBUFFERRENDERBUFFERPROC, glFramebufferRenderbuffer)                                             \
     X(PFNGLFRAMEBUFFERTEXTURE2DPROC, glFramebufferTexture2D)                                                   \
+    X(PFNGLFRONTFACEPROC, glFrontFace)                                                                         \
     X(PFNGLGENBUFFERSPROC, glGenBuffers)                                                                       \
     X(PFNGLGENFRAMEBUFFERSPROC, glGenFramebuffers)                                                             \
     X(PFNGLGENRENDERBUFFERSPROC, glGenRenderbuffers)                                                           \
@@ -79,6 +83,7 @@
     X(PFNGLGETUNIFORMLOCATIONPROC, glGetUniformLocation)                                                       \
     X(PFNGLLINKPROGRAMPROC, glLinkProgram)                                                                     \
     X(PFNGLPIXELSTOREIPROC, glPixelStorei)                                                                     \
+    X(PFNGLREADBUFFERPROC, glReadBuffer)                                                                       \
     X(PFNGLREADPIXELSPROC, glReadPixels)                                                                       \
     X(PFNGLRENDERBUFFERSTORAGEPROC, glRenderbufferStorage)                                                     \
     X(PFNGLSCISSORPROC, glScissor)                                                                             \

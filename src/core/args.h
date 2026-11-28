@@ -8,11 +8,13 @@ namespace g2 {
 struct Args {
     char scenario[24] = "play";    // play | touch_test | bench_idle | bench_flood | bench_play
     int level = 0;                 // 0: the saved level
+    int stage = 0;                 // > 0: an ENDLESS run from this stage
+    int tier = -1;                 // -1: the probe's or the QUALITY setting's (0 Low, 1 Medium, 2 High)
     i64 seed = -1;                 // -1: the level's own
     int recipe = -1;               // the recipe_top picture: a recipe from the catalogue (-1: the calendar's)
     int world = 0;                 // 0: the level's own (1..10)
     int paletteAlt = 0;            // the review's palette alternatives for worlds 6-10 (1 or 2; 0: the world's own)
-    char bot[12] = "";             // greedy | naive | sweep | idle
+    char bot[12] = "";             // greedy | novice | podless | drafter
     char picture[40] = "";
     char screenshot[260] = "";
     int frames = 0;

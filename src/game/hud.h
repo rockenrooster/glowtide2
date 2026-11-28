@@ -1,5 +1,5 @@
 #pragma once
-// The HUD and screen layout helpers (GAME_DESIGN 11, TECH_SPEC 5.11): dp units inside the safe area.
+// The HUD and the screens' shared drawing (GAME_DESIGN 14, 15): dp units inside the safe area.
 
 #include "game/input.h"
 #include "gfx/text.h"
@@ -13,43 +13,18 @@ struct Layout {
     float px(float dpv) const { return dpv * dp; }
     float top() const { return safe.top; }
     float bottom() const { return float(h) - safe.bottom; }
+    float left() const { return safe.left; }
+    float right() const { return float(w) - safe.right; }
+    float cx() const { return (left() + right()) * 0.5f; }
 };
 
-struct HudState {
-    int level = 1;
-    float spireFrac = 1;   // 0..1 (Twins: the left spire)
-    // The goal bar by kind (VARIETY_DESIGN 14): Twins two half-bars, Holdout a dawn clock that fills, a festival its
-    // clock and the geodes opened, a boss notches at 66% and 33%.
-    u8 kind = 0;
-    float spire2Frac = 0, clockFrac = 0;
-    int geodesOpened = 0, geodesTotal = 0;
-    long long tide = 0;
-    float tidePunch = 0;
-    // The banner showing now (a boon, the flood's marks; later a goal or a twist): one at a time, 0.9 s.
-    char banner[40] = "";
-    float bannerTime = 0;  // seconds left
-    // Boons held this level (VARIETY_DESIGN 14): the tray, bottom left, a chip a boon in the order they came.
-    int trayCount = 0;
-    u8 trayBoon[4] = {};
-    int trayHeld[4] = {};
-    float trayPunch[4] = {};
-    float trayDrain[4] = {};  // a timed boon (HUSH): the share of its time left, drawn as a bar draining along the chip
-    // Icons flying from an opened geode to its chip (0.4 s): where they started on screen and how far they are (0..1).
-    struct Fly {
-        u8 boon = 0;
-        float x0 = 0, y0 = 0, t = 1;
-    };
-    Fly fly[4];
-    bool pausePressed = false;
-    bool drawPause = true;
-    float opacity = 1;
-};
-
-// Ink panels, white text, the accent colours (GAME_DESIGN 9.2).
+// Ink panels, white text, the accent colours.
 constexpr u32 kInk = 0x0E0E2C;
 constexpr u32 kWhite = 0xFFFFFF;
 constexpr u32 kGold = 0xFFC654;
 constexpr u32 kRose = 0xFF60D6;
+constexpr u32 kAqua = 0x60F0FF;
+constexpr u32 kMuted = 0xA0A0C8;
 
 struct Rect {
     float x, y, w, h;  // pixels, top-left
@@ -58,16 +33,49 @@ struct Rect {
     float cy() const { return y + h * 0.5f; }
 };
 
-// The pause button's touch rectangle (48 dp or more).
+struct HudState {
+    char title[24] = "";       // LEVEL 37, STAGE 12
+    u8 kind = 0;               // the level's kind (sim::LevelKind)
+    float goal = 1;            // the goal bar: the mountain's share left; a holdout's night left; a gauntlet's waves left
+    float goal2 = -1;          // a twin's second summit (-1: none)
+    long long goalNumber = -1; // the big number over the bar (the mountain's health; -1: none)
+    float notch[4] = {};       // marks on the bar (thresholds, a Titan's phases); 0 = none
+    int waveNow = 0, waveCount = 0;
+    int core = 10, coreMax = 10;
+    float coreFlash = 0;
+    long long tide = 0;
+    float tidePunch = 0;
+    char banner[40] = "";
+    float bannerTime = 0;  // seconds left
+    u32 bannerColor = kGold;
+    static constexpr int kTray = 12;
+    int trayCount = 0;
+    u8 trayU[kTray] = {}, trayRank[kTray] = {};
+    float trayPunch[kTray] = {};
+    struct Fly {  // an upgrade's icon flying from its crystal to the tray (0.45 s)
+        u8 u = 0;
+        float x0 = 0, y0 = 0, t = 1;
+    };
+    Fly fly[4];
+    bool pausePressed = false;
+    float opacity = 1;
+};
+
+// The pause button's touch rectangle (48 dp), the tray's chip `i`, the tide counter.
 Rect hudPauseRect(const Layout& L);
-// Where the boon tray's chip `i` is (bottom left, mirroring the tide counter), and the tide counter itself.
 Rect hudTrayChip(const Layout& L, int i);
 Rect hudTideRect(const Layout& L, long long tide);
-// A boon's icon in gold (the geode's badge drawn flat): a lantern, two chevrons, a teardrop, a ring, a gate, a comet, a
-// crescent.
-void drawBoonIcon(UiBatch& ui, int boon, float cx, float cy, float size, Rgba c);
+// An upgrade's icon: its family's glyph in its family's colour.
+u32 familyColor(int family);
+void drawUpgradeIcon(UiBatch& ui, int upgrade, float cx, float cy, float size, float alpha = 1.0f);
 void drawHud(UiBatch& ui, const Layout& L, const HudState& s);
-void drawStar(UiBatch& ui, float cx, float cy, float r, Rgba c);
+// A first meeting's card (GD 14.4): `t` seconds since it appeared, `life` its full time; slides in from the right.
+void drawCard(UiBatch& ui, const Layout& L, const char* header, const char* name, const char* line, u32 accent, float t, float life);
 void formatThousands(long long v, char* buf, int n);
+void formatShortNum(long long v, char* buf, int n);  // 12.4K, 3.1M, 7.0B
+// Upper-cases into `out` and drops characters the font lacks (it holds capitals, digits and . , : ! ? ' - + % / ( ) × ÷).
+void fontSafe(const char* in, char* out, int n);
+// Breaks `text` into at most `maxLines` lines no wider than `width` at `size`; returns the count.
+int wrapLines(const char* text, float size, float width, char lines[][64], int maxLines);
 
 }  // namespace g2

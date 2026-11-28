@@ -1,6 +1,6 @@
 #pragma once
-// Feedback (GAME_DESIGN 10, 12, 13): the simulation's events become sounds for the mixer and haptic pulses, with the
-// rate limits the design asks for. No graphics: the headless tool renders audio through it too.
+// Feedback (GAME_DESIGN 16, 17): the simulation's events become sounds for the mixer and haptic pulses, with rate limits.
+// No graphics: the headless tool renders audio through it too.
 
 #include "audio/mixer.h"
 #include "sim/world.h"
@@ -16,31 +16,33 @@ public:
         sound_ = sound;
         haptics_ = haptics;
     }
+    void reset(const sim::LevelDef& d);  // a new level: the gate rows for the pop ladder
     // After each tick; `time` is the view's clock in seconds.
     void onTick(const sim::World& w, float time);
     void star(int k);  // a star lands on the result screen (0..2)
     void uiTap();
-    void setTide(i64 tide, bool hushed = false);  // HUSH: the music's pad alone
+    void card();       // a first meeting's card slides in
+    void setTide(i64 tide, i64 P);  // the music's intensity follows the flood
 
     // Haptic requests since the last call (the platform plays them).
     int takeHaptics(int* out, int max);
 
 private:
     void play(int sound, float gain, float pan, float pitch = 1.0f, float delay = 0.0f);
+    bool every(float& last, float time, float gap);
     void haptic(int kind, float time);
 
     audio::Mixer* mixer_ = nullptr;
     bool sound_ = true, haptics_ = true;
+    u8 gateRow_[sim::kMaxGates] = {};
     float gateNoteAt_[sim::kMaxGates] = {};
-    float lastTick_ = -1, lastThump_ = -1, lastChip_ = -1, lastGateHaptic_ = -1, lastPulseHaptic_ = -1, lastTink_ = -1;
+    float lastPip_ = -1, lastChip_ = -1, lastPop_ = -1, lastThump_ = -1, lastTink_ = -1, lastPff_ = -1, lastTick_ = -1,
+          lastZap_ = -1, lastGateHaptic_ = -1, lastHit_ = -1, lastBoom_ = -1;
     double hapticTimes_[12] = {};  // wall clock, seconds
     int hapticHead_ = 0;
     int pending_[16] = {};
     int pendingCount_ = 0;
-    int shots_ = 0;
     u32 rng_ = 12345;
 };
-
-int ladderNote(const sim::Gate& g);  // GAME_DESIGN 12: 2 x row + (k - 2), clamped to the scale
 
 }  // namespace g2

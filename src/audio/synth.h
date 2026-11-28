@@ -14,7 +14,20 @@ enum SoundId {
     kSndGeodeOpen,   // a bright crack and three glass notes rising
     kSndLadder0,  // eleven ladder notes: C4 D4 E4 G4 A4 C5 D5 E5 G5 A5 C6
     kSndPluck0 = kSndLadder0 + 11,  // the music's plucks: the same eleven notes, softer
-    kSndCount = kSndPluck0 + 11
+    // GLOWTIDE 2's arsenal and its enemy (LOOK_AND_SOUND 5)
+    kSndBoom = kSndPluck0 + 11,  // cannon, mortar, meteor, mines: a low burst and a falling sine
+    kSndZap,      // tesla, arcs, chains, static: an electric crackle
+    kSndLaser,    // railgun, laser, lighthouse: a falling sweep
+    kSndWhoosh,   // rockets, the phoenix, an airstrike, a comet
+    kSndClang,    // armour and shields: metal partials
+    kSndRumble,   // a crack, a phase, an avalanche: deep noise
+    kSndRoar,     // a Titan's phase, a giant: a growl
+    kSndSplash,   // acid, the tide, pools
+    kSndChime,    // an upgrade gained: four bells rolled
+    kSndAlarm,    // a strike is coming: two beeps
+    kSndFreeze,   // frost, ice: a glassy shimmer
+    kSndHorn,     // a wave arrives: a low fifth swelling
+    kSndCount
 };
 
 struct Sound {

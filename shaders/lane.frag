@@ -20,9 +20,9 @@ void main() {
         float edge = max(abs(f.x), abs(f.y));
         float grout = smoothstep(0.44, 0.49, edge);
         base *= 0.8 + 0.35 * rnd;
-        base = mix(base, uLaneB.rgb * 0.45, grout * 0.8);
+        base = mix(base, uLaneB.rgb * 0.22, grout * 0.6);
         float mid = smoothstep(0.07, 0.0, abs(P.x)) * 0.7;
-        float rune = step(0.92, hash12(cell + vec2(13.0, 7.0))) * smoothstep(0.32, 0.22, length(f)) * smoothstep(0.12, 0.2, length(f));
+        float rune = step(0.955, hash12(cell + vec2(13.0, 7.0))) * smoothstep(0.32, 0.22, length(f)) * smoothstep(0.12, 0.2, length(f)) * 0.45;
         float pulse = 0.6 + 0.4 * sin(uTime.x * 2.0 + P.z * 0.4);
         inlay = uLaneC.rgb * uLaneC.w * (mid * 0.35 + rune * pulse);
         float side = smoothstep(uLane.x - 0.3, uLane.x - 0.05, abs(P.x));

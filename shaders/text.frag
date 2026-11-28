@@ -34,6 +34,7 @@ void main() {
     }
     float fillA = clamp(d + 0.5, 0.0, 1.0) * vFill.a;
     float strokeA = vP0.y > 0.0 ? clamp(d + vP0.y + 0.5, 0.0, 1.0) * vStroke.a : 0.0;
+    if (vFill.a < 0.004) strokeA *= 1.0 - clamp(d + 0.5, 0.0, 1.0);  // no fill: the stroke is a ring
     float shadowA = vP0.w > 0.0 ? smoothstep(-vP0.w, 0.0, d + vP0.y) * 0.35 : 0.0;
     // Composite: shadow, then stroke, then fill (premultiplied).
     vec3 c = vec3(0.0);

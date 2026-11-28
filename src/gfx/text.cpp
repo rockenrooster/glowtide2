@@ -122,6 +122,10 @@ float UiBatch::text(const char* s, float x, float y, float size, Rgba fill, Rgba
     float pen = align == Align::Left ? x : align == Align::Center ? x - width * 0.5f : x - width;
     const float base = centerY ? y + capHeight() * size * 0.5f : y;
     const float k = size / kFontAtlasPxPerEm;  // screen px per atlas px
+    // The outline and the shadow must stay inside the distance field's spread, or the glyph's quad shows as a box.
+    const float room = kFontSpread * k * 0.92f;
+    strokeW = minv(strokeW, room * 0.7f);
+    shadow = minv(shadow, maxv(0.0f, room - strokeW));
     UiVertex t{};
     std::memcpy(t.fill, &fill, 4);
     std::memcpy(t.stroke, &stroke, 4);

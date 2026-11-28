@@ -5,6 +5,7 @@
 #include "gfx/models.h"
 
 #include "sim/content.h"
+#include "sim/level.h"
 
 namespace g2 {
 

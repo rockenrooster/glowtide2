@@ -5,9 +5,25 @@
 #include <cstring>
 
 #include "core/log.h"
-#include "gfx/palette.h"
-
 namespace g2 {
+
+namespace {
+
+// WCAG relative luminance and contrast ratio of two sRGB colours (0xRRGGBB): the lint's text check.
+float luminance(u32 c) {
+    auto ch = [](u32 v) {
+        const float x = float(v & 255u) / 255.0f;
+        return x <= 0.03928f ? x / 12.92f : std::pow((x + 0.055f) / 1.055f, 2.4f);
+    };
+    return 0.2126f * ch(c >> 16) + 0.7152f * ch(c >> 8) + 0.0722f * ch(c);
+}
+
+float contrastHex(u32 a, u32 b) {
+    const float la = luminance(a), lb = luminance(b);
+    return (maxv(la, lb) + 0.05f) / (minv(la, lb) + 0.05f);
+}
+
+}  // namespace
 
 void Ui::begin(UiBatch* b, const Layout& layout, float op) {
     batch = b;
@@ -192,7 +208,7 @@ int Ui::lint(const Layout& lay) const {
             ++problems;
         }
         if (c.interactive) {
-            const float cr = contrast(hexColor(c.textColor), hexColor(c.fillColor));
+            const float cr = contrastHex(c.textColor, c.fillColor);
             if (cr < 4.5f && c.label[0] != '#') {
                 G2_WARN("lint: %s's text contrast %.1f:1 (under 4.5:1)", c.label, double(cr));
                 ++problems;

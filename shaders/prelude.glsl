@@ -63,7 +63,7 @@ vec3 shade(vec3 albedo, vec3 N, highp vec3 P, float ao, float gloss, float glow)
     float shin = mix(10.0, 120.0, gloss);
     float spec = pow(max(dot(N, H), 0.0), shin) * (0.08 + 0.9 * gloss) * (shin + 8.0) / 64.0;
     vec3 amb = mix(uGroundAmb.rgb, uSkyAmb.rgb, N.y * 0.5 + 0.5);
-    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * uSunColor.w;
+    float rim = pow(1.0 - max(dot(N, V), 0.0), 4.0) * uSunColor.w * 0.45;
     vec3 c = albedo * (amb * ao + uSunColor.rgb * uSunDir.w * ndl * (0.35 + 0.65 * ao));
     c += uSunColor.rgb * uSunDir.w * spec * ndl * ao;
     c += mix(uSkyAmb.rgb, uSunColor.rgb, 0.5) * rim * ao;

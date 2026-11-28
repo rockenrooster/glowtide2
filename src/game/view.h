@@ -31,10 +31,16 @@ public:
         slowScale_ = scale;
         slowLeft_ = seconds;
     }
+    // The flood dissolving into motes when a level ends (the world stops ticking at its result).
+    void dissolve(const sim::World& w);
+    // The Armory's turning model in front of the camera (kind 1 enemy, 2 upgrade, 3 mountain; 0 none).
+    void showcase(Renderer& r, int kind, int id);
     Camera cam;
+    float lift = 0;          // HOME's raised shot (1) to the play shot (0)
     float dawn = 0;          // the fall's dawn, 0..1
     float sceneFlash = 0;    // a white flash over everything (reduce flashing halves it)
     bool reduceFlashing = false;
+    bool damageNumbers = true;
     int world = -1;
 
 private:
@@ -76,6 +82,9 @@ private:
     int mountain_[51] = {};
     int prop_[3] = {};
     int levelMountain_ = -1;
+    int show_ = -1, showRig_ = -1;
+    u8 showProg_ = kProgStatic;
+    float showScale_ = 1;
     // the mountain's break
     Chunk chunk_[48];
     V4 chunkOff_[48], chunkAxis_[48], chunkC_[48];

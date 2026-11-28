@@ -4,7 +4,7 @@
 # Browser: scripts/build-web.ps1 (Emscripten: WebAssembly and WebGL 2, the page from web/shell.html).
 
 cmake_minimum_required(VERSION 3.22)
-project(glowtide2 VERSION 0.2.0 LANGUAGES C CXX)  # (android/app/build.gradle versionName is kept the same)
+project(glowtide2 VERSION 1.0.0 LANGUAGES C CXX)  # (android/app/build.gradle versionName is kept the same)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -130,7 +130,7 @@ target_compile_options(g2_audio PRIVATE ${G2_WARN} $<$<CONFIG:Debug>:-O2>)
 
 file(GLOB G2_APP_SRC CONFIGURE_DEPENDS ${G2_ROOT}/src/gfx/*.cpp ${G2_ROOT}/src/game/*.cpp ${G2_ROOT}/src/platform/*.cpp)
 
-option(G2_BUILD_APP "Build the game (off while the new game layer is written)" OFF)
+option(G2_BUILD_APP "Build the game" ON)
 if(ANDROID AND G2_BUILD_APP)
   add_library(main SHARED ${G2_APP_SRC})
   target_link_libraries(main PRIVATE g2_sim g2_audio g2_core SDL3::SDL3-shared GLESv3 EGL android log)

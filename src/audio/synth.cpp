@@ -272,6 +272,143 @@ void Bank::build(int rate, int timbre) {
         }
         make(kSndPulse, std::move(b), 0.8f);
     }
+    {  // boom: a falling sine 90 -> 38 Hz under a low noise burst
+        auto b = buffer(0.9f, rate);
+        OnePole lp;
+        float ph = 0;
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            const float f = 38.0f + 52.0f * std::exp(-t / 0.09f);
+            ph += kTwoPi * f / R;
+            const float body = std::sin(ph) * std::exp(-t / 0.22f);
+            const float noise = lp.run(n.next(), 2500.0f * std::exp(-t / 0.08f) + 150.0f, R) * std::exp(-t / 0.18f);
+            b[i] = (body + noise * 0.9f) * std::fmin(1.0f, t / 0.002f);
+        }
+        make(kSndBoom, std::move(b), 0.95f);
+    }
+    {  // zap: a buzzing square at 120 Hz through gated bright noise
+        auto b = buffer(0.22f, rate);
+        OnePole hp;
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            const float sq = std::sin(kTwoPi * 120.0f * t) > 0 ? 1.0f : -1.0f;
+            const float x = n.next();
+            const float bright = x - hp.run(x, 3000.0f, R);
+            const float gate = std::sin(kTwoPi * 37.0f * t) > -0.2f ? 1.0f : 0.3f;
+            b[i] = (0.35f * sq + bright) * gate * std::exp(-t / 0.06f) * std::fmin(1.0f, t / 0.001f);
+        }
+        make(kSndZap, std::move(b), 0.6f);
+    }
+    {  // laser: a sine sweeping 2.4 kHz -> 500 Hz with a fast vibrato and its octave
+        auto b = buffer(0.3f, rate);
+        float ph = 0;
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            const float f = 500.0f + 1900.0f * std::exp(-t / 0.05f);
+            ph += kTwoPi * f * (1.0f + 0.02f * std::sin(kTwoPi * 40.0f * t)) / R;
+            b[i] = (std::sin(ph) + 0.3f * std::sin(2.0f * ph)) * std::exp(-t / 0.09f) * std::fmin(1.0f, t / 0.002f);
+        }
+        make(kSndLaser, std::move(b), 0.55f);
+    }
+    {  // whoosh: noise through a band that rises and falls
+        auto b = buffer(0.6f, rate);
+        OnePole lp, hp;
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            const float u = t / 0.6f;
+            const float fc = 600.0f + 6000.0f * u * (1.0f - u);
+            const float low = lp.run(n.next(), fc * 1.6f, R);
+            b[i] = (low - hp.run(low, fc * 0.5f, R)) * std::sin(3.14159f * u);
+        }
+        make(kSndWhoosh, std::move(b), 0.6f);
+    }
+    {  // clang: four inharmonic metal partials and a click
+        auto b = buffer(0.35f, rate);
+        const float ratios[4] = {1.0f, 2.41f, 3.87f, 5.53f}, levels[4] = {1.0f, 0.6f, 0.35f, 0.2f};
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            float v = 0;
+            for (int k = 0; k < 4; ++k) v += levels[k] * std::sin(kTwoPi * 740.0f * ratios[k] * t) * std::exp(-t / (0.12f / float(k + 1)));
+            b[i] = v * std::fmin(1.0f, t / 0.0008f) + (t < 0.002f ? n.next() * 0.4f : 0.0f);
+        }
+        make(kSndClang, std::move(b), 0.5f);
+    }
+    {  // rumble: deep filtered noise and a 42 Hz sine
+        auto b = buffer(2.0f, rate);
+        OnePole lp, lp2;
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            const float x = lp2.run(lp.run(n.next(), 140.0f, R), 90.0f, R);
+            const float env = std::fmin(1.0f, t / 0.05f) * std::exp(-t / 0.7f);
+            b[i] = x * env * 6.0f + 0.5f * std::sin(kTwoPi * 42.0f * t) * env * std::exp(-t / 0.3f);
+        }
+        make(kSndRumble, std::move(b), 0.9f);
+    }
+    {  // roar: a growling saw at 62 Hz, its filter opening like a vowel, with breath
+        auto b = buffer(1.5f, rate);
+        OnePole lp;
+        float ph = 0;
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            const float f = 62.0f * (1.0f + 0.08f * std::sin(kTwoPi * 6.0f * t)) * (1.0f - 0.1f * t);
+            ph += f / R;
+            const float saw = 2.0f * (ph - std::floor(ph)) - 1.0f;
+            const float cut = 400.0f + 1400.0f * std::sin(3.14159f * std::fmin(1.0f, t / 1.2f));
+            b[i] = lp.run(saw + 0.25f * n.next(), cut, R) * std::fmin(1.0f, t / 0.12f) * std::fmax(0.0f, std::fmin(1.0f, (1.5f - t) / 0.4f));
+        }
+        make(kSndRoar, std::move(b), 0.85f);
+    }
+    {  // splash: noise through a falling low-pass
+        auto b = buffer(0.45f, rate);
+        OnePole lp, hp;
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            const float low = lp.run(n.next(), 1800.0f * std::exp(-t / 0.12f) + 300.0f, R);
+            b[i] = (low - hp.run(low, 200.0f, R)) * std::exp(-t / 0.12f) * std::fmin(1.0f, t / 0.004f);
+        }
+        make(kSndSplash, std::move(b), 0.6f);
+    }
+    {  // chime: C6 E6 G6 C7 in bells, rolled
+        auto b = buffer(1.4f, rate);
+        const int notes[4] = {84, 88, 91, 96};
+        for (int k = 0; k < 4; ++k) pluck(b, rate, midiHz(float(notes[k])), 2, 0.25f, 0.05f * float(k), 0.7f);
+        make(kSndChime, std::move(b), 0.8f);
+    }
+    {  // alarm: two short beeps, E6 then B5
+        auto b = buffer(0.32f, rate);
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            const float local = t < 0.16f ? t : t - 0.16f;
+            const float f = t < 0.16f ? 1318.5f : 987.8f;
+            b[i] = std::sin(kTwoPi * f * t) * std::fmin(1.0f, local / 0.003f) * std::exp(-local / 0.05f);
+        }
+        make(kSndAlarm, std::move(b), 0.4f);
+    }
+    {  // freeze: six glass notes and a hiss
+        auto b = buffer(0.6f, rate);
+        for (int k = 0; k < 6; ++k) pluck(b, rate, midiHz(float(91 + (k * 5) % 12)), 1, 0.1f, 0.03f * float(k), 0.4f);
+        OnePole hp;
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            const float x = n.next();
+            b[i] += (x - hp.run(x, 6000.0f, R)) * 0.15f * std::exp(-t / 0.2f);
+        }
+        make(kSndFreeze, std::move(b), 0.5f);
+    }
+    {  // horn: a low fifth (A2, E3) swelling and falling away
+        auto b = buffer(1.0f, rate);
+        OnePole lp;
+        float p1 = 0, p2 = 0;
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            p1 += midiHz(45) / R;
+            p2 += midiHz(52) / R;
+            const float s1 = 2.0f * (p1 - std::floor(p1)) - 1.0f, s2 = 2.0f * (p2 - std::floor(p2)) - 1.0f;
+            const float env = std::sin(3.14159f * std::fmin(1.0f, t));
+            b[i] = lp.run(s1 + 0.7f * s2, 500.0f + 900.0f * env, R) * env;
+        }
+        make(kSndHorn, std::move(b), 0.6f);
+    }
 }
 
 const MusicStyle& worldMusic(int world) {

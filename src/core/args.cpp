@@ -57,6 +57,12 @@ bool parseArgs(int argc, char** argv, Args& a) {
         } else if (!std::strcmp(k, "--level")) {
             if (!need() || !toInt(v, iv) || iv < 1) return false;
             a.level = int(iv);
+        } else if (!std::strcmp(k, "--stage")) {
+            if (!need() || !toInt(v, iv) || iv < 1) return false;
+            a.stage = int(iv);
+        } else if (!std::strcmp(k, "--tier")) {
+            if (!need() || !toInt(v, iv) || iv < 0 || iv > 2) return false;
+            a.tier = int(iv);
         } else if (!std::strcmp(k, "--seed")) {
             if (!need() || !toInt(v, iv)) return false;
             a.seed = iv;

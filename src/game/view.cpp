@@ -171,7 +171,7 @@ void View::reset(const World& w, const Layout& L, int tier) {
     for (float& f : towerRise_) f = 0;
     for (int c = 0; c < 48; ++c) chunk_[c] = Chunk{};
     // which threshold breaks which chunk: the outermost and highest first
-    const std::vector<V3>& cc = chunkCentre_[clampv(w.def.mountain, 0, 50)];
+    const std::vector<V3>& cc = chunkCentre_[clampv(int(w.def.mountain), 0, 50)];
     int order[48];
     float score[48];
     const int n = minv(48, int(cc.size()));
@@ -199,6 +199,45 @@ void View::reset(const World& w, const Layout& L, int tier) {
 }
 
 void View::resize(const Layout& L) { cam.fit(cam.len, L.w, L.h, L.safe, L.dp); }
+
+void View::dissolve(const World& w) {
+    const WorldLook& L = worldLook(clampv(w.def.world, 0, kWorlds - 1));
+    const V3 c = lin(L.flood) * 1.8f;
+    const int step = maxv(1, w.s.n / 400);
+    for (int i = 0; i < w.s.n; i += step)
+        spawn({w.s.x[i], 0.6f, w.s.z[i]}, {rr(-0.4f, 0.4f), rr(1.0f, 2.8f), rr(-0.4f, 0.4f)}, c, 1, rr(0.08f, 0.16f), 0, rr(0.6f, 1.4f), 0, 1.0f);
+}
+
+void View::showcase(Renderer& r, int kind, int id) {
+    show_ = -1;
+    showRig_ = -1;
+    showProg_ = kProgStatic;
+    showScale_ = 1;
+    if (kind == 1 && id > 0 && id < kEKindsTotal) {
+        ensureCreature(r, id);
+        show_ = creature_[id][0];
+        showProg_ = kProgCreature;
+        showRig_ = id;
+        showScale_ = 1.8f / maxv(0.4f, creatureHeight(id));
+    } else if (kind == 2 && id > 0 && id < kUCount) {
+        const int fam = kUpgrades[id].family;
+        show_ = fam == kFamBarrel ? barrel_[id] : fam == kFamTower ? tower_[id] : fam == kFamAlly ? ally_[id] : -1;
+        if (fam == kFamTower && show_ < 0) show_ = id == kUMinefield ? mine_ : spikes_;
+        if (fam == kFamAlly) showProg_ = kProgCreature;
+        if (fam == kFamLantern) show_ = lantern_;
+        if (show_ < 0) show_ = geode_[id % 6];
+        showScale_ = fam == kFamBarrel ? 1.6f : 1.2f;
+    } else if (kind == 3 && id >= 1 && id <= 50) {
+        if (mountain_[id] < 0) {
+            const MeshCpu m = buildMountain(id, maxv(0, int(kMountains[id].world) - 1));
+            mountain_[id] = r.addMesh(m);
+            chunkCentre_[id] = m.chunkCentre;
+        }
+        show_ = mountain_[id];
+        showProg_ = kProgMountain;
+        showScale_ = 0.16f;
+    }
+}
 
 int View::particlesAlive() const {
     int n = 0;
@@ -258,7 +297,8 @@ void View::onTick(const World& w) {
                 if (e.a == kUCannon || e.a == kUMortar) spawn({w.launcherX, 1.5f, 1.2f}, {rr(-0.4f, 0.4f), 1.2f, 1.0f}, {0.5f, 0.45f, 0.45f}, 0.6f, 0.35f, 2, 0.9f, 1.8f, 1.5f);
                 break;
             case kEvGatePass: {
-                if (e.a >= 0 && e.a < kMaxGates) gateFlash_[e.a] = minv(1.0f, gateFlash_[e.a] + 0.5f);
+                // A thin stream barely lights the glass; a flood through it flares (steady state: 0.03 a shot a tick vs 4/s).
+                if (e.a >= 0 && e.a < kMaxGates) gateFlash_[e.a] = minv(1.0f, gateFlash_[e.a] + 0.03f * float(e.b));
                 const bool big = e.v >= 20;
                 if (big || (w.tickCount % 3) == 0) {
                     burst({e.x, 0.9f, e.z}, big ? 14 : 4, lin(rgb(0x60F0FF)) * 2.0f, big ? 6.0f : 3.0f, 0.18f, 0, 0.5f, 0.3f);
@@ -385,7 +425,7 @@ void View::onTick(const World& w) {
                 break;
             }
             case kEvMountainHit: {
-                faceFlash_ = minv(1.0f, faceFlash_ + 0.15f);
+                faceFlash_ = minv(1.0f, faceFlash_ + 0.05f);
                 crackGlow_ = minv(1.0f, crackGlow_ + 0.002f);
                 if ((w.tickCount % 2) == 0) {
                     burst({e.x + rr(-0.5f, 0.5f), rr(0.5f, 3.0f), face - 0.2f}, 3, flood * 2.0f, 4.0f, 0.14f, 1, 0.35f, 0.5f);
@@ -565,7 +605,7 @@ void View::update(const World& w, float dt, bool paused) {
     sceneFlash = maxv(0.0f, sceneFlash - dt * 2.5f);
     faceFlash_ = maxv(0.0f, faceFlash_ - dt * 3.0f);
     upgradePunch_ = maxv(0.0f, upgradePunch_ - dt * 2.0f);
-    for (float& f : gateFlash_) f = maxv(0.0f, f - dt * 3.0f);
+    for (float& f : gateFlash_) f = maxv(0.0f, f - dt * 4.0f);
     for (float& f : enemyFlash_) f = maxv(0.0f, f - dt * 4.0f);
     for (float& f : towerRise_) f = minv(1.0f, f + dt * 2.0f);
     for (Number& n : nums_) n.t += sdt;
@@ -608,7 +648,8 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
     const int wi = clampv(w.def.world, 0, kWorlds - 1);
     const WorldLook& look = worldLook(wi);
     const float a = alpha, len = w.def.len, face = w.m.faceZ;
-    cam.place(follow_, shake_);
+    const float lf = lift * lift * (3.0f - 2.0f * lift);
+    cam.place(follow_ * (1.0f - lf), shake_ + V3{0, 6.0f, -5.0f} * lf);
     // ---- frame uniforms
     FrameUniforms& fu = fd.fu;
     std::memcpy(fu.viewProj, cam.viewProj.m, sizeof fu.viewProj);
@@ -634,7 +675,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
     fu.laneB = V4(look.laneB, 0);
     fu.laneC = V4(look.laneC, look.inlay);
     fu.shake = V4(0, 0, 0, sceneFlash * (reduceFlashing ? 0.5f : 1.0f));
-    fd.sun = V4(0.32f, 0.78f, look.glowSize, look.stars);
+    fd.sun = V4(0.5f + 0.4f * sd.x, 0.86f, look.glowSize, look.stars);  // behind the mountain
     // ---- instances
     int n = 0;
     auto put = [&](int mesh, u8 prog, V3 p, float yaw, V3 scale, float flash, V3 tint, float glow, float phase = 0, float rate = 0) {
@@ -781,7 +822,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         if (w.e.burnT[i] > 0) tint = tint * V3{1.4f, 0.9f, 0.6f}, glow += 0.5f;
         if (w.enemyPhased(i)) tint = tint * 0.35f, glow *= 0.5f;
         if (w.enemyHidden(i)) tint = tint * 0.15f, glow = 0.2f;
-        const float scale = D.radius * 1.55f * (w.e.elite[i] ? 1.12f : 1.0f);
+        const float scale = D.radius * 1.85f * (w.e.elite[i] ? 1.12f : 1.0f);
         const float yaw = (D.verb == kVSideways) ? 1.5708f : 0.0f;
         const float flash = (i < kMaxEnemies ? enemyFlash_[i] : 0.0f) * 0.6f;
         const float rate = D.speed * 0.9f / maxv(0.3f, D.radius * 1.55f);
@@ -815,7 +856,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
             chunkC_[c] = V4(centre, k.broken ? k.scale : 1.0f);
         }
         const float mtTint = 1.0f;
-        put(mountain_[levelMountain_], kProgMountain, {w.m.driftX, 0, face}, 0, one, faceFlash_ * 0.08f, one * mtTint, 1.0f);
+        put(mountain_[levelMountain_], kProgMountain, {w.m.driftX, 0, face}, 0, one, faceFlash_ * 0.015f, one * mtTint, 1.0f);
         // mirages: two ghostly copies
         for (int k = 0; k < w.m.moveCount; ++k)
             if (w.m.moves[k].def.type == kMvMirage)
@@ -834,6 +875,12 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         const float x = side * (11.0f + 4.0f * float((k * 7) % 3));
         const float y = -2.0f + 2.5f * float((k * 5) % 4) + 0.4f * std::sin(t_ * 0.4f + float(k));
         put(prop_[k % 3], kProgStatic, {x, y, z}, float(k) * 1.3f + t_ * 0.03f, one * (1.2f + 0.3f * float(k % 3)), 0, one, 1.0f);
+    }
+    // the Armory's model, turning in the upper third of the frame
+    if (show_ >= 0) {
+        const float D = 10.0f;
+        const V3 p = cam.eyeNow + cam.fwd * D + cam.up * (D * std::tan(cam.fovY * 0.5f) * 0.5f) - cam.up * 0.6f;
+        put(show_, showProg_, p, t_ * 0.8f, one * showScale_, 0, one, 1.2f, t_, 1.0f);
     }
     // ---- group the instances by mesh into draws (a counting pass; no allocation)
     int counts[Renderer::kMaxMeshes] = {};
@@ -863,6 +910,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
                 if (creature_[k][0] == m || creature_[k][1] == m) d.rig = &rig_[k];
             for (int u = 0; u < kUCount; ++u)
                 if (ally_[u] == m) d.rig = &allyRig_[u];
+            if (!d.rig && showRig_ > 0 && m == show_) d.rig = &rig_[showRig_];
         }
     }
     fd.inst = sorted_;
@@ -1055,7 +1103,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         switch (kind) {
             case kGMystery: std::snprintf(buf, sizeof buf, "?"); break;
             case kGDiv: std::snprintf(buf, sizeof buf, "\xC3\xB7%d", int(f)); break;
-            case kGHeavy: std::snprintf(buf, sizeof buf, "\xE2\x96\xB2%d", int(f)); break;
+            case kGHeavy: std::snprintf(buf, sizeof buf, "\xC3\x97%d", int(f)); break;
             case kGReservoir: {
                 char s[16];
                 formatShort((long long)f, s, sizeof s);
@@ -1067,6 +1115,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         const float px = cam.pixelsPerMetre({w.gateX[g], 1.0f, G.z});
         const float size = clampv(px * 0.75f, base, base * 2.6f) * (1.0f + 0.25f * gateFlash_[g]);
         label({w.gateX[g] + w.m.gearOffset, 1.15f, G.z}, buf, gateColor(kind) | 0x202020, size);
+        if (kind == kGHeavy) label({w.gateX[g] + w.m.gearOffset, 0.5f, G.z}, "HEAVY", 0xFFD870, maxv(base * 0.8f, size * 0.42f));
     }
     for (int g = 0; g < w.def.geodeCount; ++g) {
         if (w.geodeState[g] != 1) continue;
@@ -1100,7 +1149,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         label({w.m.driftX + P.x, 4.2f, face - 0.4f}, buf, 0xFFB0A0, base * 0.8f);
     }
     for (const Number& nm : nums_) {
-        if (nm.t > 1.0f) continue;
+        if (nm.t > 1.0f || !damageNumbers) continue;
         formatShort(nm.v, buf, sizeof buf);
         label({nm.x, nm.y + nm.t * 1.5f, nm.z}, buf, nm.color, base * nm.size * (1.0f - nm.t * 0.3f));
     }
