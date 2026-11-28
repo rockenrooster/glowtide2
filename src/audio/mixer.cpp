@@ -19,6 +19,8 @@ int limitOf(int s) {
         case kSndTick: return 6;
         case kSndShatterBig: case kSndWinChord: case kSndLose: return 1;
         case kSndPulse: return 2;
+        case kSndHat: return 3;
+        case kSndKick: case kSndSnare: case kSndTom: case kSndBass: return 2;
         default: return 3;
     }
 }
@@ -29,7 +31,7 @@ int categoryOf(int s) {
     return s;
 }
 
-bool isMusic(int s) { return s == kSndPulse || (s >= kSndPluck0 && s < kSndPluck0 + 11); }
+bool isMusic(int s) { return s == kSndPulse || (s >= kSndPluck0 && s < kSndPluck0 + 11) || (s >= kSndKick && s <= kSndBass); }
 
 constexpr float kEffectsGain = 0.33f;  // the flood render lands near -17 LUFS (GAME_DESIGN 12: -20 to -14)
 
@@ -41,6 +43,11 @@ Mixer::PadSet* Mixer::makePad(int rate, int world) {
     buildPad(rate, m, p->dark, p->bright);
     p->world = world;
     p->step = 30.0f / m.bpm;
+    for (int c = 0; c < 2; ++c) {  // the bass: each chord's lowest note two octaves down, kept above G1
+        int b = m.chords[c][0] - 24;
+        while (b < 31) b += 12;
+        p->root[c] = b;
+    }
     for (int c = 0; c < 2; ++c)
         for (int k = 0; k < 11 && p->noteCount[c] < 6; ++k)
             for (int j = 0; j < 3; ++j)
@@ -185,11 +192,33 @@ void Mixer::musicStep(int frames) {
     while (musicClock_ >= double(nextStep_) * double(kStep)) {
         const int step = nextStep_ % 32;
         const int bar = step / 8;
-        if (step % (boss_.load(std::memory_order_relaxed) ? 2 : 4) == 0 && !padOnly) {
+        const bool boss = boss_.load(std::memory_order_relaxed);
+        if (step % (boss ? 2 : 4) == 0 && !padOnly && intensityNow_ < 0.3f) {
             Command c;
             c.sound = kSndPulse;
             c.gain = 0.55f * duck_;
             start(c);
+        }
+        // The band builds with the flood (LS 5): bass, then kick, hats, snare, four on the floor and tom fills. A Titan
+        // drives every beat from the start.
+        if (!padOnly) {
+            const float x = maxv(intensityNow_, boss ? 0.62f : 0.0f);
+            const int inBar = step % 8;
+            auto hit = [&](int sound, float gain, float pitch = 1.0f, float pan = 0.0f) {
+                Command c;
+                c.sound = u8(sound);
+                c.gain = gain * duck_;
+                c.pitch = pitch;
+                c.pan = pan;
+                start(c);
+            };
+            const int chord = bar < 2 ? 0 : 1;
+            const float bassPitch = std::pow(2.0f, float(pad_->root[chord] - 36) / 12.0f);
+            if (x > 0.15f && (inBar == 0 || (x > 0.6f && inBar == 5))) hit(kSndBass, 0.42f + 0.2f * x, bassPitch);
+            if (x > 0.3f && (inBar == 0 || inBar == 4 || (x > 0.8f && (inBar == 2 || inBar == 6)))) hit(kSndKick, 0.45f + 0.2f * x);
+            if (x > 0.45f) hit(kSndHat, (inBar & 1) ? 0.16f : 0.09f, 1.0f, (inBar & 1) ? 0.25f : -0.25f);
+            if (x > 0.6f && (inBar == 2 || inBar == 6)) hit(kSndSnare, 0.32f);
+            if (x > 0.8f && bar == 3 && inBar >= 4) hit(kSndTom, 0.3f, 1.35f - 0.12f * float(inBar - 4), 0.5f - 0.33f * float(inBar - 4));
         }
         pluckRng_ = pluckRng_ * 1664525u + 1013904223u;
         const float roll = float(pluckRng_ >> 8) / 16777216.0f;

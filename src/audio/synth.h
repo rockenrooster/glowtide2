@@ -27,6 +27,9 @@ enum SoundId {
     kSndAlarm,    // a strike is coming: two beeps
     kSndFreeze,   // frost, ice: a glassy shimmer
     kSndHorn,     // a wave arrives: a low fifth swelling
+    // the music's kit and bass (they rise with the flood: GD 1, LS 5)
+    kSndKick, kSndSnare, kSndHat, kSndTom,
+    kSndBass,     // a round bass note at C2, pitched to the chord's root
     kSndCount
 };
 

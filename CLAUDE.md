@@ -1,10 +1,54 @@
-# GLOWTIDE2 2 — notes for Claude sessions
+# GLOWTIDE 2 — notes for Claude sessions
 
-Status (2026-11-27): **plan only, nothing built.** Read `docs/PLAN.md` first (section 0 is the briefing, section 8 the
-owner's open questions), then `docs/PHASES.md` for the phase at hand; `GAME_DESIGN.md`, `CONTENT.md`, `TECH_SPEC.md`
-and `LOOK_AND_SOUND.md` by section. P0 replaces this file with the real commands.
+Read `docs/PROGRESS.md` first (status, what was built, measured and decided for the owner), then `docs/PLAN.md` (the
+briefing, decisions, rules) and by section `GAME_DESIGN.md`, `CONTENT.md`, `TECH_SPEC.md`, `LOOK_AND_SOUND.md`.
+The owner's goal (2026-11-27): "finish the project. no subagents. pubic github repo. Android APK and github pages
+webapp". **Opus does all**: code, art and sound, no subagents, no Fable.
 
-Owner's rules that hold from the first command (PLAN 0 and 6): PC runs silent, off screen, at most 4 cores; no local web
-server while the owner's ban stands; shared phones (every adb command with `-s <serial>`, the lock folder
-`..\Raveform\captures\locks\`, nothing device-wide); downloads, GitHub, Pages, Netlify and firewall rules need the
-owner's yes; never edit, build or commit inside a sibling game's folder; short chat replies; an original game.
+## Commands (PowerShell 7, repo root; every script dot-sources `scripts\env.ps1`, which confines to 4 cores)
+
+| Task | Command |
+|---|---|
+| Third-party sources (SDL from a sibling checkout, Khronos headers from the NDK; no download) | `scripts\fetch-deps.ps1` |
+| Build desktop (`dev` = RelWithDebInfo, the one used day to day) | `scripts\build-desktop.ps1 -Config dev` |
+| Run desktop (silent and off screen unless `-Sound` / `-Watch`) | `scripts\run-desktop.ps1 -Config dev -NoBuild [-AppArgs '...'] [-Screenshot x.png] [-Frames N]` |
+| A picture of a scene: `home`, `play`, `showcase` (a big build), `fall`, `pause`, `win`, `lose`, `levels`, `settings`, `armory`, `endless`, `draft`, `curse`, `runover` | `scripts\run-desktop.ps1 -Config dev -NoBuild -AppArgs '--picture play --level 300 --fresh' -Screenshot captures\g2\x.png -Frames 900` |
+| Review sheet of screenshots side by side | `python -I -B tools\montage.py out.png a.png b.png [--height 900]` |
+| Flow test (73 checks: play, win, lose, pause, settings, QUALITY, LEVELS, ARMORY, ENDLESS and the draft, the save) | `scripts\run-desktop.ps1 -Config dev -NoBuild -AppArgs '--flow-test'` (exit 6 on a failure) |
+| Unit tests and determinism | `build\desktop-dev\glowtide2_tests.exe`; `glowtide2_headless --sim determinism` |
+| A level described, played by a bot, traced | `glowtide2_headless --sim describe\|run\|trace --level N [--bot greedy\|novice\|podless\|drafter] [--seeds K]` |
+| The bake of all 600 levels (writes the table; about an hour on 4 cores) | `glowtide2_headless --sim bake --from 1 --to 600 --jobs 4 --out src\sim\levels_baked.inc --report captures\levels\bake_report.md` |
+| The worth test (each upgrade against SENTRY TURRET) and ENDLESS runs | `glowtide2_headless --sim worth`, `--sim endless` |
+| The APK (`dev` debuggable; `release` for GitHub) | `scripts\build-android.ps1 -Config dev\|release` |
+| Install and launch on a device (shared phones: see below) | `scripts\deploy-android.ps1 -Serial moto\|tablet\|<serial> -NoBuild` |
+| The browser build -> `build\web\site\` (Emscripten from `D:\Stuff\DevFolder\emsdk`, read only) | `scripts\build-web.ps1` |
+| Publish the browser build to GitHub Pages (https://rockenrooster.github.io/glowtide2/) | `scripts\publish-pages.ps1 [-Build]` |
+| App icon layers and the web icons | `python -I -B tools\make_icon.py` |
+| Release APK on GitHub: every push to `main` publishes `build-<commit count>` | `gh run watch -R rockenrooster/glowtide2`; `gh release download -R rockenrooster/glowtide2 -p glowtide2.apk` |
+
+App arguments (desktop argv; Android's `args` intent extra on debuggable builds): `--level N`, `--stage N` (an ENDLESS run
+from stage N), `--tier 0|1|2`, `--bot greedy|novice|podless|drafter`, `--picture name`, `--screenshot x.png`, `--frames N`,
+`--strip K`, `--seed S`, `--world N`, `--fresh`, `--flow-test`, `--lint`, `--scenario bench_idle|bench_flood|bench_play|sim_hash`,
+`--silent`, `--offscreen`, `--set name=value`. Exit codes: 0 ok, 1 start-up failed, 2 bad arguments, 3 GL errors,
+4 benchmark invalid, 5 capture failed, 6 flow test failed, 7 a lint failed.
+
+## Owner's rules (they hold for every run)
+
+- **PC runs are silent and off screen** (`--silent --offscreen`; the scripts pass them), **at most 4 CPU cores**.
+- **No local web server** (the owner, 2026-11-27, after PC crashes): never `serve-web.ps1`; never open a game build in a
+  browser on the PC unless the owner asks.
+- **Shared phones** (PLAN 6): every adb command with `-s <serial>`; nothing device-wide; check the foreground app first
+  (never launch over another app, the owner's Claude app included); the lock file in
+  `D:\Stuff\DevFolder\Android_Games\Raveform\captures\locks\`; force-stop only `dev.glowtide2.game`. The S25 needs
+  `--user 0` for `pm` and `adb install`. The OnePlus 12R units only when the owner says they are free.
+- Pushes: `git -c http.sslBackend=schannel -c http.sslcainfo= ...` (the global gitconfig names a missing CA file).
+- Never edit, build or commit inside a sibling game's folder. Short chat replies. An original game. Commits end with
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. `keys/` is gitignored: never commit, copy or print a key.
+- C++ string literals with escapes (`\xC3\x97`) are edited with the Edit or Write tools, never through a bash heredoc.
+
+## Conventions
+
+C++20, no exceptions, no RTTI, warnings are errors. `src/sim` is deterministic (no wall clock, no libm beyond
+`sqrt`/`floor`, `-ffp-contract=off`, no allocation after `World::init`). OpenGL ES 3.0; shaders `#version 300 es` with
+the prelude, validated by glslangValidator at build time and embedded. No heap allocation in the frame. The font holds
+capitals, digits and `.,:!?'-+%/()×÷` only: text goes through `fontSafe()`.

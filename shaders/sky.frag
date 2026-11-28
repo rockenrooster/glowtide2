@@ -33,7 +33,7 @@ void main() {
     c += uSkyGlow.rgb * (exp(-r / max(uSun.z * 0.45, 0.01)) * 0.8 + exp(-r * 22.0) * 2.5);
     c += uSkyGlow.rgb * 0.25 * exp(-abs(uv.y - uSun.y + 0.06) * 8.0);
     float cover = uWorld.z;
-    if (cover > 0.01) {  // a sea of cloud in the deep, drifting; its tops catch the glow
+    if (cover > 0.01 && uTime.w > 0.5) {  // a sea of cloud in the deep, drifting; its tops catch the glow (not on Low)
         highp vec2 q = vec2(uv.x * 2.2 + t * 0.012, uv.y * 4.5 - t * 0.004);
         float n = fbm2(q * 1.6) * 0.75 + fbm2(q * 4.1 + vec2(t * 0.02, 0.0)) * 0.35;
         float cl = smoothstep(0.55 - cover * 0.35, 0.95, n) * (1.0 - smoothstep(0.7, 0.95, h));

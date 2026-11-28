@@ -409,6 +409,59 @@ void Bank::build(int rate, int timbre) {
         }
         make(kSndHorn, std::move(b), 0.6f);
     }
+    {  // kick: a sine falling 150 -> 45 Hz and a click
+        auto b = buffer(0.4f, rate);
+        float ph = 0;
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            ph += kTwoPi * (45.0f + 105.0f * std::exp(-t / 0.035f)) / R;
+            b[i] = std::sin(ph) * std::exp(-t / 0.16f) + (t < 0.0015f ? n.next() * 0.6f : 0.0f);
+        }
+        make(kSndKick, std::move(b), 0.9f);
+    }
+    {  // snare: a 190 Hz body under band-passed noise
+        auto b = buffer(0.3f, rate);
+        OnePole lp, hp;
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            const float low = lp.run(n.next(), 6000.0f, R);
+            const float band = low - hp.run(low, 1400.0f, R);
+            b[i] = band * std::exp(-t / 0.09f) + 0.6f * std::sin(kTwoPi * 190.0f * t) * std::exp(-t / 0.05f);
+        }
+        make(kSndSnare, std::move(b), 0.7f);
+    }
+    {  // hat: high noise, 35 ms
+        auto b = buffer(0.08f, rate);
+        OnePole hp;
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            const float x = n.next();
+            b[i] = (x - hp.run(x, 7000.0f, R)) * std::exp(-t / 0.03f);
+        }
+        make(kSndHat, std::move(b), 0.5f);
+    }
+    {  // tom: a sine falling 120 -> 80 Hz
+        auto b = buffer(0.5f, rate);
+        float ph = 0;
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            ph += kTwoPi * (80.0f + 40.0f * std::exp(-t / 0.08f)) / R;
+            b[i] = std::sin(ph) * std::exp(-t / 0.22f) * std::fmin(1.0f, t / 0.002f);
+        }
+        make(kSndTom, std::move(b), 0.8f);
+    }
+    {  // bass: four harmonics of C2 through a closing low-pass, 0.7 s
+        auto b = buffer(0.9f, rate);
+        OnePole lp;
+        const float f = midiHz(36);
+        for (size_t i = 0; i < b.size(); ++i) {
+            const float t = float(i) / R;
+            float v = 0;
+            for (int k = 1; k <= 4; ++k) v += std::sin(kTwoPi * f * float(k) * t) / float(k * k);
+            b[i] = lp.run(v, 300.0f + 900.0f * std::exp(-t / 0.12f), R) * std::fmin(1.0f, t / 0.005f) * std::exp(-t / 0.45f);
+        }
+        make(kSndBass, std::move(b), 0.85f);
+    }
 }
 
 const MusicStyle& worldMusic(int world) {

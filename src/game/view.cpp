@@ -657,8 +657,10 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
     fu.camRight = V4(cam.right, 0);
     fu.camUp = V4(cam.up, 0);
     fu.time = V4(std::fmod(t_, 1000.0f), dawn, 1, float(tier_));
-    const V3 sd = normalize(look.sunDir);
-    const float dawnK = dawn;
+    // A low sun from the side and in front: the mountain's face takes a warm key light, the lane a grazing one; the glow
+    // that burns behind the mountain is the sky's, not this light.
+    const V3 sd = normalize(V3{look.sunDir.x * 1.8f, look.sunDir.y, -0.75f});
+    const float dawnK = dawn * 0.55f;  // the dawn warms the world; it never washes it out
     fu.sunDir = V4(sd, look.sunStrength * (1.0f + dawnK * 0.6f));
     fu.sunColor = V4(lerp(look.sunColor, V3{1.0f, 0.92f, 0.75f}, dawnK), look.rim);
     fu.skyAmb = V4(lerp(look.skyAmb, V3{0.7f, 0.62f, 0.5f}, dawnK * 0.6f), 0);
@@ -675,7 +677,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
     fu.laneB = V4(look.laneB, 0);
     fu.laneC = V4(look.laneC, look.inlay);
     fu.shake = V4(0, 0, 0, sceneFlash * (reduceFlashing ? 0.5f : 1.0f));
-    fd.sun = V4(0.5f + 0.4f * sd.x, 0.86f, look.glowSize, look.stars);  // behind the mountain
+    fd.sun = V4(0.5f - 0.2f * sd.x, 0.86f, look.glowSize, look.stars);  // behind the mountain
     // ---- instances
     int n = 0;
     auto put = [&](int mesh, u8 prog, V3 p, float yaw, V3 scale, float flash, V3 tint, float glow, float phase = 0, float rate = 0) {
@@ -872,9 +874,9 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
     for (int k = 0; k < 10; ++k) {
         const float side = (k & 1) ? 1.0f : -1.0f;
         const float z = 6.0f + float(k) * (len / 9.0f);
-        const float x = side * (11.0f + 4.0f * float((k * 7) % 3));
-        const float y = -2.0f + 2.5f * float((k * 5) % 4) + 0.4f * std::sin(t_ * 0.4f + float(k));
-        put(prop_[k % 3], kProgStatic, {x, y, z}, float(k) * 1.3f + t_ * 0.03f, one * (1.2f + 0.3f * float(k % 3)), 0, one, 1.0f);
+        const float x = side * (14.0f + 5.0f * float((k * 7) % 3));
+        const float y = -5.0f + 2.0f * float((k * 5) % 4) + 0.4f * std::sin(t_ * 0.4f + float(k));
+        put(prop_[k % 3], kProgStatic, {x, y, z}, float(k) * 1.3f + t_ * 0.03f, one * (0.7f + 0.2f * float(k % 3)), 0, one, 1.0f);
     }
     // the Armory's model, turning in the upper third of the frame
     if (show_ >= 0) {
@@ -1074,7 +1076,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
     fxDirty_ = false;
     // ---- the composite: the world's grade, the dawn
     CompositeParams& cp = fd.comp;
-    cp.exposure = look.exposure * (1.0f + 0.25f * dawnK);
+    cp.exposure = look.exposure * (1.0f + 0.1f * dawnK);
     cp.bloomStrength = look.bloom;
     cp.saturation = look.saturation;
     cp.contrast = look.contrast;

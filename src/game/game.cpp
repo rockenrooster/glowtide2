@@ -75,6 +75,22 @@ int countersOf(int kind, u8* out, int max) {
     return c;
 }
 
+// The next stage's main enemy kind, and the strip naming its kinds over the draft's cards. (A function of its own with
+// the stage in static scratch: inlined into makeDraft with a LevelDef on the stack, NDK r29's clang crashes.)
+__attribute__((noinline)) int nextStageKind(u32 seed, int stage, int worlds, char* line, size_t n) {
+    static LevelDef next;  // ceiling: one game thread
+    next = makeStage(seed, stage, worlds);
+    int kind = next.baseKind;
+    for (int w = 0; w < next.waveCount; ++w)
+        if (next.waves[w].kind != kEGloom) kind = next.waves[w].kind;
+    char a[32], b[32];
+    fontSafe(kEnemies[kind].name, a, sizeof a);
+    fontSafe(kEnemies[next.baseKind].name, b, sizeof b);
+    if (kind != next.baseKind) std::snprintf(line, n, "NEXT: %s, %s", b, a);
+    else std::snprintf(line, n, "NEXT: %s", a);
+    return kind;
+}
+
 const char* curseText(int c, int part) { return kCurseText[clampv(c, 0, kCurseCount - 1)][part ? 1 : 0]; }
 const char* hintText(int id) { return id >= 0 && id < int(sizeof kHints / sizeof kHints[0]) ? kHints[id] : ""; }
 
@@ -484,26 +500,18 @@ void Game::makeDraft() {
     }
     offerCount_ = 0;
     // One card answers the next stage's enemy (GD 13): a counter of its main kind, if one is in the pool.
-    const LevelDef next = makeStage(r.seed, r.stage, r.worlds);
-    int kind = next.baseKind;
-    for (int w = 0; w < next.waveCount; ++w)
-        if (next.waves[w].kind != kEGloom) kind = next.waves[w].kind;
-    {  // the strip over the cards: the next stage's kinds
-        char a[32], b2[32];
-        fontSafe(kEnemies[kind].name, a, sizeof a);
-        fontSafe(kEnemies[next.baseKind].name, b2, sizeof b2);
-        if (kind != next.baseKind) std::snprintf(nextLine_, sizeof nextLine_, "NEXT: %s, %s", b2, a);
-        else std::snprintf(nextLine_, sizeof nextLine_, "NEXT: %s", a);
-    }
     u8 c[8];
-    const int nc = countersOf(kind, c, 8);
-    for (int k = 0; k < nc && offerCount_ == 0; ++k)
+    const int nc = countersOf(nextStageKind(r.seed, r.stage, r.worlds, nextLine_, sizeof nextLine_), c, 8);
+    const int first = nc > 0 ? int(rng.next() % u32(nc)) : 0;
+    for (int k = 0; k < nc && offerCount_ == 0; ++k) {
+        const u8 want = c[(first + k) % nc];
         for (int i = 0; i < n; ++i)
-            if (pool[i] == c[(k + int(rng.next() % u32(nc))) % nc]) {
-                offers_[offerCount_++] = pool[i];
+            if (pool[i] == want) {
+                offers_[offerCount_++] = want;
                 pool[i] = pool[--n];
                 break;
             }
+    }
     while (offerCount_ < 3 && n > 0) {
         const int i = int(rng.next() % u32(n));
         offers_[offerCount_++] = pool[i];

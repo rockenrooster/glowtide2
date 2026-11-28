@@ -9,12 +9,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="GLOWTIDE2">
+<meta name="apple-mobile-web-app-title" content="GLOWTIDE 2">
 <meta name="theme-color" content="#0e0e2e">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<title>GLOWTIDE2</title>
+<title>GLOWTIDE 2</title>
 <style>
   :root {
     --sat: env(safe-area-inset-top, 0px);
@@ -67,6 +67,11 @@
   #status .name { color: #ffc654; font-size: 44px; font-weight: 900; letter-spacing: 2px; text-shadow: 0 3px 0 #5a2a08; }
   #status #msg { color: #e8e0ff; font-size: 16px; font-weight: 600; margin-top: 16px; max-width: 420px; line-height: 1.4; }
   #turn { display: none; background: #0e0e2e; color: #ffffff; font-size: 20px; font-weight: 700; z-index: 2; }
+  #hint {
+    display: none; position: fixed; z-index: 3; top: calc(var(--sat) + 10px); left: 50%; transform: translateX(-50%);
+    padding: 8px 16px; border-radius: 18px; background: rgba(14, 14, 46, 0.88); color: #f4e4ff; white-space: nowrap;
+    font: 600 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; pointer-events: none; transition: opacity 1s;
+  }
   @media (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
     #turn { display: flex; }
   }
@@ -74,8 +79,9 @@
 </head>
 <body>
 <canvas id="canvas" tabindex="-1"></canvas>
-<div id="status"><div class="name">GLOWTIDE2</div><div id="msg">Loading&hellip;</div></div>
+<div id="status"><div class="name">GLOWTIDE 2</div><div id="msg">Loading&hellip;</div></div>
 <div id="turn">Turn your phone upright to play</div>
+<div id="hint">For full screen: Share, then Add to Home Screen</div>
 <script>
   // Saves brought from the game's earlier address (localStorage is per address): tools\serve_web.py --move-to sends its
   // players here with their glowtide2:* keys as JSON in the fragment, #import=... A save replaces the one kept here only
@@ -84,8 +90,8 @@
     try {
       var moved = JSON.parse(decodeURIComponent(location.hash.slice(8)));
       var stars = function (save) {
-        var m = /^stars=([0-3]*)$/m.exec(save || '');
-        return m ? m[1].split('').reduce(function (n, c) { return n + Number(c); }, 0) : -1;
+        var m = /^stars=([0-7]*)$/m.exec(save || '');
+        return m ? m[1].split('').reduce(function (n, c) { return n + (Number(c) & 3); }, 0) : -1;
       };
       Object.keys(moved).forEach(function (key) {
         var kept = localStorage.getItem(key);
@@ -105,10 +111,10 @@
     arguments: params.has('args') ? params.get('args').split(/\s+/).filter(Boolean) : [],
     print: function (text) { console.log(text); },
     printErr: function (text) { console.warn(text); },
-    onAbort: function (what) { show('GLOWTIDE2 stopped (' + what + '). Reload the page to try again.'); }
+    onAbort: function (what) { show('GLOWTIDE 2 stopped (' + what + '). Reload the page to try again.'); }
   };
   if (!document.createElement('canvas').getContext('webgl2')) {
-    show('This browser has no WebGL 2, which GLOWTIDE2 needs. Safari on iOS 15 or later, or a recent Chrome, Edge or Firefox, has it.');
+    show('This browser has no WebGL 2, which GLOWTIDE 2 needs. Safari on iOS 15 or later, or a recent Chrome, Edge or Firefox, has it.');
   }
   // The game calls this once its first level is ready (platform::webReady).
   window.gtReady = function () { document.getElementById('status').style.display = 'none'; };
@@ -127,9 +133,32 @@
       }).catch(function () {});
     }
   }
+  // Full screen on a phone (the owner's rule: the address bar is in the way): a touch screen enters it at the first touch,
+  // and again after leaving it, upright locked where the browser allows. An iPhone's Safari has no Fullscreen API for a
+  // page, so it gets a hint toward the home screen, where the page opens without the bar (manifest.webmanifest).
+  var touchScreen = matchMedia('(pointer: coarse)').matches;
+  var standalone = navigator.standalone || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+  var root = document.documentElement;
+  function fullscreen() {
+    if (!touchScreen || standalone || document.fullscreenElement || document.webkitFullscreenElement) return;
+    var req = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (!req) return;
+    var p = req.call(root, { navigationUI: 'hide' });
+    if (p && p.then) p.then(function () {
+      if (screen.orientation && screen.orientation.lock) screen.orientation.lock('portrait').catch(function () {});
+    }).catch(function () {});
+  }
+  if (touchScreen && !standalone && !(root.requestFullscreen || root.webkitRequestFullscreen)) {
+    var hint = document.getElementById('hint');
+    hint.style.display = 'block';
+    setTimeout(function () { hint.style.opacity = '0'; }, 7000);
+    setTimeout(function () { hint.style.display = 'none'; }, 8000);
+  }
   ['touchend', 'pointerup', 'mousedown', 'keydown'].forEach(function (type) {
     window.addEventListener(type, gesture, true);
   });
+  window.addEventListener('touchend', fullscreen, true);
+  window.addEventListener('pointerup', function (e) { if (e.pointerType === 'touch') fullscreen(); }, true);
   // No pinch zoom, double-tap zoom, long-press menu or text selection over the game.
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
   document.addEventListener('contextmenu', function (e) { e.preventDefault(); });

@@ -53,7 +53,8 @@ bool Camera::fit(float laneLen, int width, int height, const SafeArea& safe, flo
     w = width;
     h = height;
     len = laneLen;
-    const float topLine = safe.top + 64.0f * dp;
+    // The mountain's foot stays under the HUD's three rows; its body rises behind them, colossal.
+    const float topLine = safe.top + 150.0f * dp;
     const float bottomLine = float(h) - safe.bottom - 24.0f * dp;
     const float leftLine = safe.left, rightLine = float(w) - safe.right;
     const V3 tgt(0, 0, 0.40f * laneLen);
@@ -64,7 +65,7 @@ bool Camera::fit(float laneLen, int width, int height, const SafeArea& safe, flo
         float x, y;
         project(V3(0, 0, -1.5f), x, y);  // the launcher's base
         if (y > bottomLine) return false;
-        project(V3(0, 6.3f, laneLen + 1.4f), x, y);  // the spire's top
+        project(V3(0, 1.5f, laneLen), x, y);  // the mountain's face, just above its foot
         if (y < topLine) return false;
         const float edge = sim::kHW + 0.53f;  // the lane's edge at the launcher line, with the follow
         project(V3(-edge, 0, 0), x, y);

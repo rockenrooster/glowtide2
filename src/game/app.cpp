@@ -264,11 +264,11 @@ bool App::initWindow() {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_DEBUG_FLAG);
 #endif
     if (platform::isAndroid()) {
-        window_ = SDL_CreateWindow("GLOWTIDE2", 1080, 2400, SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN);
+        window_ = SDL_CreateWindow("GLOWTIDE 2", 1080, 2400, SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN);
         std::snprintf(device_, sizeof device_, "android");
     } else if (platform::isWeb()) {
         // The page's canvas (web/shell.html sizes it with CSS); its drawing buffer follows (readFrameGeometry).
-        window_ = SDL_CreateWindow("GLOWTIDE2", 432, 960, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+        window_ = SDL_CreateWindow("GLOWTIDE 2", 432, 960, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
         std::snprintf(device_, sizeof device_, "web");
     } else {
         // The frame (--res) is rendered into a framebuffer object; the window only shows it, scaled to fit.
@@ -282,7 +282,7 @@ bool App::initWindow() {
         }
         SDL_WindowFlags flags = SDL_WINDOW_OPENGL;
         if (args_.offscreen) flags |= SDL_WINDOW_HIDDEN | SDL_WINDOW_UTILITY | SDL_WINDOW_NOT_FOCUSABLE;
-        window_ = SDL_CreateWindow("GLOWTIDE2", ww, wh, flags);
+        window_ = SDL_CreateWindow("GLOWTIDE 2", ww, wh, flags);
         if (window_ && args_.offscreen) {
             SDL_SetWindowPosition(window_, -ww - 400, 0);
             G2_LOG("window: off screen and hidden (--offscreen)");

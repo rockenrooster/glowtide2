@@ -58,6 +58,7 @@ private:
         float step = 0.4f;
         int notes[2][6] = {};
         int noteCount[2] = {};
+        int root[2] = {36, 36};  // the bass's MIDI note per chord
         int world = 1;
     };
     static PadSet* makePad(int rate, int world);

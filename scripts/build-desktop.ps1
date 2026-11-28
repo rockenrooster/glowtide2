@@ -14,7 +14,7 @@ $dir = Join-Path $G2_ROOT "build\desktop-$Config"
 $extra = @()
 if ($Sanitize) {
     $dir = Join-Path $G2_ROOT 'build\desktop-asan'
-    $extra = @('-DGT_SANITIZE=ON', '-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer',
+    $extra = @('-DG2_SANITIZE=ON', '-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer',
                '-DCMAKE_C_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer',
                '-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined')
 }
