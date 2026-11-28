@@ -2,6 +2,8 @@
 // allies, gate posts and lintels, geodes, walls, bumpers, snuffers, rings, mines, the thorn barricade, and the ammunition
 // that reads as an object. They face +z (up the lane).
 
+#include <cmath>
+
 #include "gfx/models.h"
 
 #include "sim/content.h"
@@ -25,28 +27,115 @@ SdfPrim& glowSphere(SdfModel& m, V3 c, float r, u32 col, u8 part = 0) {
 
 }  // namespace
 
+// The lantern: GLOWTIDE's launcher grown up (the owner, 2026-11-28: "a lot better but kind of similar to glowtide 1",
+// and bigger). Seen from behind, as the camera sees it: a broad dark disc with a brass rim (the core's pips stand on
+// its back half, drawn apart: buildPip), a low faceted enamel body with lit windows and a brass waist, and GLOWTIDE's
+// long thick barrel up the lane, banded in brass, ending in a flared muzzle and a glowing lens at z 0.95, height 1.3
+// (the stream leaves it there: kMuzzleZ with the lantern drawn at z 0.05). Behind the barrel's root, a small glass
+// lantern with the light inside and GLOWTIDE's glowing diamond over it; wings at the body's sides.
 MeshCpu buildLantern() {
     SdfModel m;
-    const u32 brass = 0xD8A850, dark = 0x2A2438, glass = 0xFFF0C0;
-    m.torus({0, 0.18f, 0}, 0.62f, 0.14f, dark, 0.05f).gloss = 220;
-    m.cylinder({0, 0.12f, 0}, 0.12f, 0.6f, 0x3A3450, 0.05f);
-    for (int k = 0; k < 10; ++k) glowSphere(m, {0.62f * dcosf(float(k) * 0.628f), 0.32f, 0.62f * dsinf(float(k) * 0.628f)}, 0.06f, 0xFFD070);
-    m.capsule({0, 0.2f, 0}, {0, 0.95f, 0}, 0.24f, 0.16f, brass, 0.08f).gloss = 230;
-    m.torus({0, 0.95f, 0}, 0.3f, 0.06f, brass, 0.05f).gloss = 240;
-    SdfPrim& head = m.sphere({0, 1.32f, 0.05f}, 0.34f, glass, 0.05f);
-    head.emissive = 140;
-    head.gloss = 255;
-    glowSphere(m, {0, 1.32f, 0.05f}, 0.2f, 0xFFF4D0);
-    m.capsule({0, 1.32f, 0.2f}, {0, 1.38f, 0.62f}, 0.13f, 0.1f, brass, 0.05f).gloss = 240;
-    m.torus({0, 1.38f, 0.62f}, 0.11f, 0.035f, 0xFFE8A0, 0.02f).pitch = 1.5708f;
+    const u32 brass = 0xD8A850, brassDark = 0x9A7034, enamel = 0x2C2850, dark = 0x1C1830, glass = 0xFFF0C0, light = 0xFFE6A8;
+    const float bz = -0.5f;  // the body's centre
+    // the body first: an octagon (two boxes, the second intersected: an intersection cuts all that came before it)
+    SdfPrim& b0 = m.box({0, 0.46f, bz}, {0.74f, 0.3f, 0.74f}, 0.1f, enamel, 0.06f);
+    b0.gloss = 170;
+    SdfPrim& b1 = m.box({0, 0.46f, bz}, {0.74f, 0.3f, 0.74f}, 0.1f, enamel, 0.06f);
+    b1.yaw = 0.7854f;
+    b1.op = kOpIntersect;
+    // the disc and its rim
+    m.ellipsoid({0, 0.05f, bz}, {1.2f, 0.1f, 1.2f}, dark, 0.04f).gloss = 200;
+    m.torus({0, 0.1f, bz}, 1.12f, 0.06f, brass, 0.03f).gloss = 235;
+    // a brass waist, a foot, a collar under the barrel
+    m.cylinder({0, 0.5f, bz}, 0.05f, 0.82f, brass, 0.03f).gloss = 240;
+    m.cylinder({0, 0.17f, bz}, 0.06f, 0.86f, brassDark, 0.03f).gloss = 200;
+    m.cylinder({0, 0.8f, bz}, 0.06f, 0.52f, brass, 0.04f).gloss = 240;
+    for (int k = 0; k < 4; ++k) {  // four windows on the diagonal faces, the lantern's light behind them
+        const float a = 0.7854f + 1.5708f * float(k);
+        SdfPrim& w = m.box({0.73f * dsinf(a), 0.52f, bz + 0.73f * dcosf(a)}, {0.15f, 0.09f, 0.05f}, 0.03f, light, 0.02f);
+        w.yaw = a;
+        w.emissive = 200;
+        w.gloss = 255;
+    }
+    // the barrel: long and thick, tapering, polished brass with two dark enamel bands, a flared muzzle and the lens
+    const V3 a{0, 0.9f, bz - 0.1f}, b{0, 1.3f, 0.9f};
+    const float pitch = -std::atan2(b.y - a.y, b.z - a.z);  // the barrel's lift
+    m.capsule(a, b, 0.34f, 0.25f, brass, 0.06f).gloss = 245;
+    for (int k = 0; k < 2; ++k) {
+        const float u = 0.42f + 0.3f * float(k);
+        SdfPrim& ring = m.torus(a + (b - a) * u, 0.34f - 0.09f * u + 0.005f, 0.05f, enamel, 0.02f);
+        ring.pitch = 1.5708f + pitch;
+        ring.gloss = 190;
+    }
+    for (int s = -1; s <= 1; s += 2) {  // a rail along each side of the barrel
+        SdfPrim& rail = m.capsule(a + V3{float(s) * 0.3f, 0.02f, 0.25f}, b + V3{float(s) * 0.22f, 0, -0.2f}, 0.04f, 0.035f, brassDark, 0.02f);
+        rail.gloss = 220;
+    }
+    SdfPrim& muzzle = m.torus(b, 0.27f, 0.08f, enamel, 0.03f);
+    muzzle.pitch = 1.5708f + pitch;
+    muzzle.gloss = 200;
+    SdfPrim& lens = m.ellipsoid(b + V3{0, 0.01f, 0.04f}, {0.21f, 0.21f, 0.06f}, 0xFFF4D0, 0.02f);
+    lens.pitch = pitch;
+    lens.emissive = 255;
+    lens.gloss = 255;
+    // the glass lantern behind the barrel's root, its light inside, ribs over it, the glowing diamond on top
+    const V3 lc{0, 1.12f, bz - 0.38f};
+    SdfPrim& dome = m.sphere(lc, 0.3f, glass, 0.04f);
+    dome.emissive = 55;
+    dome.gloss = 255;
+    glowSphere(m, lc, 0.11f, 0xFFF6D8);
+    for (int k = 0; k < 2; ++k) {
+        SdfPrim& rib = m.torus(lc, 0.3f, 0.035f, brass, 0.02f);
+        rib.roll = 1.5708f;
+        rib.yaw = 1.5708f * float(k);
+        rib.gloss = 240;
+    }
+    m.cylinder(lc + V3{0, 0.36f, 0}, 0.05f, 0.08f, brass, 0.03f).gloss = 240;
+    SdfPrim& gem = m.box(lc + V3{0, 0.55f, 0}, {0.11f, 0.11f, 0.11f}, 0.01f, 0xFFF2C0, 0.02f);
+    gem.pitch = 0.7854f;
+    gem.roll = 0.6155f;
+    gem.emissive = 255;
+    gem.gloss = 255;
+    // wings at the body's sides, swept back
     for (int s = -1; s <= 1; s += 2) {
-        SdfPrim& fin = m.ellipsoid({float(s) * 0.38f, 1.2f, -0.05f}, {0.05f, 0.32f, 0.16f}, brass, 0.04f);
-        fin.roll = float(s) * 0.35f;
+        SdfPrim& fin = m.ellipsoid({float(s) * 0.8f, 0.82f, bz - 0.15f}, {0.07f, 0.4f, 0.26f}, brass, 0.05f);
+        fin.roll = float(s) * 0.5f;
         fin.gloss = 230;
     }
-    m.capsule({0, 1.62f, 0}, {0, 1.9f, 0}, 0.04f, 0.015f, brass, 0.03f);
-    glowSphere(m, {0, 1.93f, 0}, 0.05f, 0xFFF0B0);
-    return finish(m, 34);
+    return finish(m, 72);
+}
+
+// A twin lantern (TWIN LANTERN): a smaller barrel with its own lit housing on a post, standing beside the lantern with
+// its lens at the same muzzle.
+MeshCpu buildLanternPod() {
+    SdfModel m;
+    const u32 brass = 0xD8A850;
+    m.ellipsoid({0, 0.04f, -0.15f}, {0.32f, 0.07f, 0.3f}, 0x1C1830, 0.03f);
+    m.capsule({0, 0.05f, -0.15f}, {0, 0.85f, -0.15f}, 0.11f, 0.08f, 0x2C2850, 0.04f).gloss = 180;
+    SdfPrim& house = m.sphere({0, 1.02f, -0.12f}, 0.2f, 0xFFF0C0, 0.04f);
+    house.emissive = 70;
+    house.gloss = 255;
+    const V3 a{0, 1.05f, -0.05f}, b{0, 1.3f, 0.9f};
+    const float pitch = -std::atan2(b.y - a.y, b.z - a.z);
+    m.capsule(a, b, 0.17f, 0.13f, brass, 0.04f).gloss = 245;
+    SdfPrim& muzzle = m.torus(b, 0.14f, 0.05f, 0x2C2850, 0.02f);
+    muzzle.pitch = 1.5708f + pitch;
+    muzzle.gloss = 200;
+    SdfPrim& lens = m.ellipsoid(b + V3{0, 0.01f, 0.03f}, {0.11f, 0.11f, 0.04f}, 0xFFF4D0, 0.02f);
+    lens.pitch = pitch;
+    lens.emissive = 255;
+    return finish(m, 30);
+}
+
+// A pip of the core's health: a gem on the lantern's rim (GLOWTIDE's ring of pips), lit or dark by its tint.
+MeshCpu buildPip() {
+    SdfModel m;
+    SdfPrim& g = m.box({0, 0.1f, 0}, {0.075f, 0.075f, 0.075f}, 0.008f, 0xFFFFFF, 0.01f);
+    g.pitch = 0.7854f;
+    g.roll = 0.6155f;
+    g.emissive = 255;
+    g.gloss = 255;
+    return finish(m, 12);
 }
 
 MeshCpu buildBarrel(int u) {

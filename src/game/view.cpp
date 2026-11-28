@@ -72,6 +72,8 @@ bool View::initGraphics(Renderer& r) {
     const double t0 = 0;
     (void)t0;
     lantern_ = r.addMesh(buildLantern());
+    pod_ = r.addMesh(buildLanternPod());
+    pip_ = r.addMesh(buildPip());
     lintel_ = r.addMesh(buildGateFrame(0, -1));
     barrier_ = r.addMesh(buildBarrier());
     snuffer_ = r.addMesh(buildSnuffer());
@@ -708,16 +710,32 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
     // the lantern(s) and its barrels
     const float lx0 = w.launcherX;
     const float punch = 1.0f + upgradePunch_ * 0.15f;
+    // The lantern stands at z 0.05 so its lens is the muzzle; twin lanterns are pods beside it; the core's pips light
+    // its rim (GLOWTIDE's ring, the back half, toward the camera).
+    const float lit = 1.0f + (w.firing ? 0.4f : 0.0f);
     for (int k = 0; k < w.lanternCount(); ++k) {
         const float lx = w.lanternX(k);
-        const float sc = (k == 0 ? 1.0f : 0.78f) * punch;
-        put(lantern_, kProgStatic, {lx, 0, 0.2f}, 0, one * sc, 0, one, 1.0f + (w.firing ? 0.4f : 0.0f));
-        shadow(lx, 0.25f, 0.8f * sc, 0.55f);
+        if (k == 0) {
+            put(lantern_, kProgStatic, {lx, 0, 0.05f}, 0, one * punch, 0, one, lit);
+            shadow(lx, 0.05f - 0.5f * punch, 1.35f * punch, 0.6f);
+        } else {
+            put(pod_, kProgStatic, {lx, 0, 0.05f}, 0, one * punch, 0, one, lit);
+            shadow(lx, -0.1f, 0.4f * punch, 0.5f);
+        }
     }
-    static const V3 kSlot[4] = {{-0.48f, 1.25f, 0.15f}, {0.48f, 1.25f, 0.15f}, {-0.42f, 0.75f, 0.35f}, {0.42f, 0.75f, 0.35f}};
+    {
+        const int n = clampv(w.coreMax, 1, 12), on = clampv(w.core, 0, n);
+        for (int k = 0; k < n; ++k) {
+            const float a = 3.14159f * (0.1f + 0.8f * float(k) / float(maxv(1, n - 1)));
+            const V3 p{lx0 - std::cos(a) * 1.12f * punch, 0.06f, 0.05f - (0.5f + std::sin(a) * 1.12f) * punch};
+            const bool full = k < on;
+            put(pip_, kProgStatic, p, 0, one * punch, 0, full ? V3{1.0f, 0.82f, 0.45f} : V3{0.16f, 0.14f, 0.26f}, full ? 1.3f : 0.0f);
+        }
+    }
+    static const V3 kSlot[4] = {{-0.58f, 1.0f, -0.75f}, {0.58f, 1.0f, -0.75f}, {-0.62f, 0.62f, -0.05f}, {0.62f, 0.62f, -0.05f}};
     for (int b = 0; b < w.barrelCount; ++b) {
         const int u = w.barrels[b];
-        put(barrel_[u], kProgStatic, V3{lx0, 0, 0.2f} + kSlot[b] * punch, 0, one * (1.2f * punch), 0, one, 1.0f);
+        put(barrel_[u], kProgStatic, V3{lx0, 0, 0.05f} + kSlot[b] * punch, 0, one * (1.2f * punch), 0, one, 1.0f);
     }
     // towers, mines, the barricade
     for (int k = 0; k < kMaxTowers; ++k) {

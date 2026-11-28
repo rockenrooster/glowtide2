@@ -41,6 +41,13 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
 
 ## Fixed on 2026-11-28
 
+- **The lantern** (the owner: the main turret should "look a lot better but kind of similar to glowtide 1"; it was "just
+  a tad too small"): rebuilt on GLOWTIDE's launcher, about 1.6 times the size: a broad dark disc with a brass rim and,
+  on its back half, the core's pips as gold gems that go dark as the core is bitten (GLOWTIDE's ring); a low faceted
+  enamel body with lit windows; GLOWTIDE's long thick barrel up the lane, polished brass with two dark bands, its lens
+  still at the muzzle (`kMuzzleZ`, the simulation untouched); a small glass lantern behind with GLOWTIDE's glowing
+  diamond on top; swept brass wings. Twin lanterns are brass pods beside it, each with its lens at the muzzle; the
+  barrels' mounts moved to the new body (`buildLantern`, `buildLanternPod`, `buildPip`; `View::build`).
 - **The breaking mountain** (the owner: the pieces that break off look "really glitchy and exploding geometry"): each
   mountain was one skin whose vertices carried the chunk of their nearest Voronoi seed, so a triangle across two chunks
   stretched when one flew off, and the hole showed the hollow inside. Each chunk is now meshed on its own as the

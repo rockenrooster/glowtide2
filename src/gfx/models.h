@@ -42,6 +42,8 @@ float creatureHeight(int kind);  // metres, to place numbers and shadows
 MeshCpu buildMountain(int form, int world);
 MeshCpu buildPart(int partType, int world);
 MeshCpu buildLantern();
+MeshCpu buildLanternPod();  // a twin lantern beside it
+MeshCpu buildPip();         // a pip of the core's health on the lantern's rim
 MeshCpu buildBarrel(int upgrade);
 MeshCpu buildTower(int upgrade);
 MeshCpu buildAlly(int upgrade, Rig& rig);
