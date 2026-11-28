@@ -71,11 +71,8 @@ u32 gateColor(int kind) {
     }
 }
 
-// A hazard gate outside its window is not on the lane.
-bool gateHidden(const World& w, int g) {
-    const Gate& G = w.def.gates[g];
-    return G.t1 > 0 && (w.time() < G.t0 || w.time() >= G.t1);
-}
+// A temporary gate between its visits is not on the lane.
+bool gateHidden(const World& w, int g) { return !gatePresent(w.def.gates[g], w.time()); }
 
 }  // namespace
 
@@ -217,6 +214,7 @@ void View::reset(const World& w, const Layout& L, int tier) {
     slowLeft_ = 0;
     follow_ = 0;
     upgradePunch_ = 0;
+    for (float& p : gatePopT_) p = -1.0f;
 }
 
 void View::resize(const Layout& L) { cam.fit(cam.len, L.w, L.h, L.safe, L.dp); }
@@ -334,11 +332,27 @@ void View::onTick(const World& w) {
                 if (e.b > 0) burst({e.x, 0.8f, e.z}, 3, {0.6f, 0.15f, 0.25f}, 2.0f, 0.12f, 6, 0.6f);
                 if (e.a >= 0 && e.a < kMaxGates) gateFlash_[e.a] = minv(1.0f, gateFlash_[e.a] + 0.2f);
                 break;
+            case kEvGateMath:  // the calculator shows its answer: a shot's power after it, a few times a second
+                if (e.a >= 0 && e.a < w.def.gateCount && t_ - gatePopT_[e.a] > 0.4f) {
+                    gatePopT_[e.a] = t_;
+                    const u32 c = e.b ? 0xFF8A80 : (gateColor(w.def.gates[e.a].kind) >> 1 & 0x7F7F7F) + 0x808080;
+                    number({e.x, 1.9f, e.z + 0.4f}, (long long)e.v, c, 1.15f);
+                    if (!e.b) burst({e.x, 1.0f, e.z}, 4, lin(rgb(gateColor(w.def.gates[e.a].kind))) * 2.0f, 2.5f, 0.12f, 0, 0.4f);
+                }
+                break;
             case kEvGateReveal:
-            case kEvGateChange:
-                burst({e.x, 1.2f, e.z}, 16, e.type == kEvGateReveal ? V3{1.4f, 0.8f, 2.2f} : e.b == 6 ? V3{2.2f, 1.6f, 0.4f} : V3{1.8f, 0.4f, 0.6f}, 4.0f, 0.2f, 0, 0.6f);
+            case kEvGateChange: {
+                // a temporary good gate arrives in its own colour; a bad one, gone gates and the rest in rose
+                const bool good = e.type == kEvGateChange && e.b == 8 && e.a >= 0 && e.a < w.def.gateCount &&
+                                  !gateHurts(w.def.gates[e.a].kind);
+                const V3 c = e.type == kEvGateReveal ? V3{1.4f, 0.8f, 2.2f}
+                             : e.b == 6             ? V3{2.2f, 1.6f, 0.4f}
+                             : good                 ? lin(rgb(gateColor(w.def.gates[e.a].kind))) * 2.2f
+                                                    : V3{1.8f, 0.4f, 0.6f};
+                burst({e.x, 1.2f, e.z}, 16, c, 4.0f, 0.2f, 0, 0.6f);
                 if (e.a >= 0 && e.a < kMaxGates) gateFlash_[e.a] = 1;
                 break;
+            }
             case kEvReservoir:
                 if ((w.tickCount % 2) == 0) spawn({e.x + rr(-0.6f, 0.6f), 0.8f, e.z}, {0, 2.0f, 3.0f}, {0.4f, 2.0f, 0.6f}, 1, 0.2f, 0, 0.5f);
                 break;
@@ -975,8 +989,9 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         const i64 rel = w.s.power[i] / maxv<i64>(1, w.def.P);
         const int tier = rel < 10 ? 0 : rel < 100 ? 1 : rel < 1000 ? 2 : rel < 10000 ? 3 : 4;
         if (w.s.kind[i] == 0) {
-            // GLOWTIDE's wisp, grown up: it swells and heats with its power, gold to white-hot to electric blue-white
-            size *= 1.0f + 0.22f * float(tier);
+            // GLOWTIDE's wisp, grown up: it swells with every doubling of its power (a +3 or an x² shows) and heats,
+            // gold to white-hot to electric blue-white
+            size *= 1.0f + minv(1.2f, 0.14f * std::log2(float(maxv<i64>(1, rel))));
             static const V3 kHeat[5] = {{1.0f, 1.0f, 1.0f}, {1.15f, 1.1f, 1.0f}, {1.25f, 1.25f, 1.35f}, {1.15f, 1.3f, 1.8f}, {0.9f, 1.35f, 2.4f}};
             col = col * kHeat[tier];
         }
@@ -1193,9 +1208,11 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         size *= 1.0f + 0.25f * gateFlash_[g];
         label({w.gateX[g] + w.m.gearOffset, 1.15f, G.z}, buf, (gateColor(kind) >> 2 & 0x3F3F3F) + 0xC0C0C0, size);  // near-white, a hint of the kind
         if (kind == kGHeavy) label({w.gateX[g] + w.m.gearOffset, 0.5f, G.z}, "HEAVY", 0xFFD870, maxv(base * 0.8f, size * 0.42f));
-        if (G.t1 > 0) {  // a hazard: how long it stays
-            std::snprintf(buf, sizeof buf, "%dS", maxv(1, int(G.t1 - w.time() + 0.99f)));
-            label({w.gateX[g] + w.m.gearOffset, 0.5f, G.z}, buf, 0xFF8080, maxv(base * 0.8f, size * 0.42f));
+        if (G.t1 > 0) {  // a temporary gate: how long this visit lasts (red on a bad one; an equation never tells)
+            const float left = (G.t1 - G.t0) - gateVisitTime(G, w.time());
+            std::snprintf(buf, sizeof buf, "%dS", maxv(1, int(left + 0.99f)));
+            const u32 col = kind == kGEquation ? 0xE8E8FF : gateHurts(kind) ? 0xFF8080 : 0x80FFE0;
+            label({w.gateX[g] + w.m.gearOffset, 0.5f, G.z}, buf, col, maxv(base * 0.8f, size * 0.42f));
         }
     }
     for (int g = 0; g < w.def.geodeCount; ++g) {

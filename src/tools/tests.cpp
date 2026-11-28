@@ -216,6 +216,37 @@ static void testCalculator() {
     G2_CHECK(w.gateWorking(0));
     for (int t = 0; t < 60; ++t) w.tick(in);
     G2_CHECK(!w.gateWorking(0));
+    // in play: a +3 then an x² on the line: the stream's shots are 1 below, 4 between, 16 above (the owner suspected the
+    // new gates did nothing; a fresh shot of 1 shows no change through x² alone, 1² being 1)
+    {
+        LevelDef p = bareLane();
+        p.P = 1;
+        p.gates[0] = Gate{};
+        p.gates[0].z = 8, p.gates[0].hw = 2, p.gates[0].kind = kGAdd, p.gates[0].k = 3;
+        p.gates[1] = Gate{};
+        p.gates[1].z = 13, p.gates[1].hw = 2, p.gates[1].kind = kGPow, p.gates[1].k = 2;
+        p.gateCount = 2;
+        World v;
+        v.init(p);
+        v.enemyOff = true;
+        Input fire;
+        fire.firing = true;
+        for (int t = 0; t < 150; ++t) v.tick(fire);
+        int low = 0, mid = 0, high = 0, wrong = 0;
+        for (int i = 0; i < v.s.n; ++i) {
+            const float z = v.s.z[i];
+            const i64 want = z < 7.5f ? 1 : (z > 8.5f && z < 12.5f) ? 4 : z > 13.5f ? 16 : -1;
+            if (want < 0) continue;
+            (want == 1 ? low : want == 4 ? mid : high) += 1;
+            wrong += v.s.power[i] != want ? 1 : 0;
+        }
+        G2_CHECK(low > 0 && mid > 0 && high > 0 && wrong == 0);
+    }
+    // a blinker: there 1-2 s, then every 3 s again
+    Gate blink;
+    blink.t0 = 1.0f, blink.t1 = 2.0f, blink.cycle = 3.0f;
+    G2_CHECK(!gatePresent(blink, 0.5f) && gatePresent(blink, 1.5f) && !gatePresent(blink, 2.5f));
+    G2_CHECK(gatePresent(blink, 4.5f) && !gatePresent(blink, 5.5f) && gatePresent(blink, 7.2f));
     // a boost: the rank for kBoostSeconds, then gone
     w.grantBoost(kUQuickfire);
     G2_CHECK(w.rank(kUQuickfire) == 1);

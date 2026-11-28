@@ -141,8 +141,16 @@ with one model (`gateModel`: count × per-shot power). A raising gate (x², x!, 
 1,000,000 units (`kMaxShotUnits`): chained squares otherwise reach the integers' end in a few rows, and no mountain the
 bake can size survives one such shot.
 
-**Hazards**: a bad gate (÷ or minus) that sweeps across the lane for 7 s from a set time (a zap when it comes, a
-whoosh when it goes, its seconds left under its label), from level 6. **Boost orbs**: a glowing orb with one of
+**Temporary gates** (the owner: "some of those gates can be temporary too"; `Gate::t0/t1/cycle`): a gate there from
+`t0` for `t1 - t0` seconds, and with a `cycle` back every `cycle` seconds. **Hazards**: a bad gate (÷, minus or a
+trap equation) that sweeps across the lane for 7 s, a third of them coming back (a zap when one comes), from level 6.
+**Bonus gates**: an equation (now and then a jackpot), a big +N or a big multiplier between two rows for 6-9 s, still
+or sliding, some coming back (a bright bell), in about half the levels from 7 (the hand-made 7 and 10 show one).
+**Blinkers**: one of the rows' gates that blinks in and out all level (4-7 s there, 3-5 s gone), in about a third of
+the levels past ten. Every temporary gate counts down the seconds of its visit under its label (red on a bad one,
+aqua on a good one, white on an equation, which never tells); the sizing leaves them out. The calculator's gates
+show their answer: a shot's new power floats up from the gate a few times a second ("4" after +3, "16" after x², a
+red "0" when a trap snuffs it), and a wisp swells with every doubling of its power. **Boost orbs**: a glowing orb with one of
 QUICKFIRE, RADIANT, KINDLE, WIDEN, RICOCHET, PHASING, LUCKY STAR for 8 s (banner "+QUICKFIRE 8S" and the short line;
 not kept in the tray), from level 6.
 

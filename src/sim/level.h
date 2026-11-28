@@ -38,8 +38,21 @@ struct Gate {
     i32 k = 2;            // factor (divide: divisor; reservoir: wisps; charge and countdown: the top; +N and -N: N;
                           // x^k: k; an equation: its row of kFormula)
     float amp = 0, period = 4, phase = 0, breath = 0;
-    float t0 = 0, t1 = 0; // a hazard that comes and goes: there from t0 to t1 seconds (t1 0: always)
+    // A temporary gate (a hazard, a bonus, a blinker; the owner: "some of those gates can be temporary too"): there from
+    // t0 for t1 - t0 seconds (t1 0: always); with a cycle it comes back every `cycle` seconds.
+    float t0 = 0, t1 = 0, cycle = 0;
 };
+
+// Seconds into the temporary gate's current visit (negative before its first).
+inline float gateVisitTime(const Gate& G, float t) {
+    const float s = t - G.t0;
+    return G.cycle > 0 && s >= 0 ? s - std::floor(s / G.cycle) * G.cycle : s;
+}
+inline bool gatePresent(const Gate& G, float t) {
+    if (G.t1 <= 0) return true;
+    const float s = gateVisitTime(G, t);
+    return s >= 0 && s < G.t1 - G.t0;
+}
 
 // The equation gates' sums (kGEquation; the owner, 2026-11-28: "algebra with all the complicated symbols … some are
 // allowed to be crazy OP because most people won't even know what the equations equal"). r is a shot's power in units

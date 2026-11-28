@@ -51,10 +51,17 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   and the level each symbol opens at). A raising gate makes a shot at most 1,000,000 units (chained squares had run to
   the integers' end and cleared levels 8 and 22 in 5 s). Every gate label shrinks to fit its gate; the font gained
   ² ³ √ π and a lowercase x (the baker's corner rounding had erased the thin strokes of the small ² and ³: they are
-  drawn from the digits without it). **Hazards**: bad gates that sweep across the lane for 7 s (a zap in, a whoosh
-  out, their seconds under the label). **Boost orbs**: one of seven upgrades for 8 s ("+KINDLE 8S"), not kept. The
-  bots and the sizing read lines with one count × power model; unit tests (2,573 checks) cover the math, every
-  equation's flavour, the model's order, a hazard's window and a boost's seconds.
+  drawn from the digits without it). **Temporary gates** (the owner: "some of those gates can be temporary too"):
+  hazards that sweep in for 7 s, bonus gates (equations, jackpots, big +N or ×k) between two rows for 6-9 s, and
+  blinkers, row gates that come and go all level; some of each keep coming back; each counts down its visit's
+  seconds (GD 5.1). 71 of levels 7-100 have at least one. **Boost orbs**: one of seven upgrades for 8 s
+  ("+KINDLE 8S"), not kept. The bots and the sizing read lines with one count × power model.
+- **"The new types of gates do not work"** (the owner's feeling): they did, but nothing showed it. A wisp only grew at
+  power 10, 100, 1000, so a +3 left it looking the same, and x², x³, x!, √ and LOG leave a fresh shot of 1 at 1 (1² is
+  1). Now each calculator gate floats its answer up a few times a second ("4" after +3, "16" after x², a red "0" when
+  a trap snuffs a shot) and a wisp swells with every doubling of its power; the Calculator recipe's lone x² (nothing
+  below it powered its column) became an equation that works on any shot. A unit test fires a stream through +3 then
+  x² and finds every shot 1, 4 and 16 in turn (2,576 checks in all).
 - **Different levels one after another** (the owner: the first ten "feel very samey"): ten new recipes (GD 12.4); the
   first ten levels are each their own (Funnel, Plus or times, Stagger, Mind the minus, Square it, Sweepers, The vault,
   Algebra, Trap field, The calculator); after them a hash picks a recipe and never the level before's. Hazards come in
@@ -67,8 +74,10 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
 - **The bake of levels 1-100** (the owner: "just do balancing for the first 100 levels until we have it finalized"):
   100 of 100 accepted in 155 s (the first try rejected 44, a trap field the novice could not thread, and 55, a
   gauntlet whose fixed waves greedy could not beat at any strength: trap fields got narrower traps, and weak enemies
-  now come as smaller waves); the first ten again with the 48-a-second flow; Titan 60 tuned (both bots win, a 35-48 s
-  fight); ENDLESS stage scales regenerated. ENDLESS lost a run on stage 1 (a swarm walked a stream down the lane
+  now come as smaller waves); the first ten again with the 48-a-second flow; baked again after the temporary gates (100
+  of 100, 136 s). Titan 60 is set by hand (u 0.02, h 0.08: `titantune` only asks greedy to win, and its pick left the
+  novice winning 1 of 3; its last phase walks DUSKMAW down the lane with twelve skitters): the novice wins 10 of 10,
+  greedy in about 26 s. ENDLESS stage scales regenerated. ENDLESS lost a run on stage 1 (a swarm walked a stream down the lane
   before its equations): a stage now sizes its enemy on the stream 40% up the lane, not 60%; eight drafter runs all
   pass stage 20 (they end at 23-37). Levels 101-600 keep their old rows and are not balanced for the new gates.
 - **No more festivals** (the owner: "get rid of the geode levels that are meaningless"): each world's locals 5 and 35

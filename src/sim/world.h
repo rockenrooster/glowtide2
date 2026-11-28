@@ -198,6 +198,7 @@ enum EventType : u8 {
     kEvBarrelFire,    // a = upgrade
     kEvGatePass,      // a = gate, b = passes this tick, v = the factor (x mean)
     kEvGateDiv,       // a = gate, b = shots snuffed
+    kEvGateMath,      // a = gate, b = 1 when it made a shot weaker, v = a shot's power after it, in units of P
     kEvGateReveal,    // a = gate
     kEvGateChange,    // a = gate, b = 0 flip, 1 corrupted, 2 healed, 3 jammed, 4 eaten, 5 frozen, 6 golden, 7 root, 8 a hazard comes, 9 it goes
     kEvReservoir,     // a = gate, b = wisps poured this tick

@@ -185,6 +185,44 @@ void addHazard(Gen& g, float z, float t0, float dur) {
     G.phase = g.rng.f01();
     G.t0 = t0;
     G.t1 = t0 + dur;
+    if (g.rng.f01() < 0.35f) G.cycle = dur + g.rng.range(4.0f, 7.0f);  // now and then it keeps coming back
+}
+
+// A bonus gate that comes for `dur` seconds from t0 (the owner, 2026-11-28: "some of those gates can be temporary
+// too"): an equation (now and then a jackpot), a big +N or a big multiplier; still or sliding; sometimes it comes back.
+void addBonusGate(Gen& g, float z, float t0, float dur) {
+    const float x = g.rng.range(-3.0f, 3.0f), u = g.rng.f01();
+    int i = -1;
+    if (g.linOK && u < 0.5f) {
+        const int f = pickFormula(g, 1);
+        if (f >= 0) i = addCalc(g, z, x, kGEquation, f, 1.3f);
+    } else if (g.addOK && u < 0.75f) {
+        i = addCalc(g, z, x, kGAdd, pickAdd(g) + 2, 1.3f);
+    }
+    if (i < 0) i = addGate(g.d, z, x, 1.3f, kGMul, pickMul(g, 0.9f));
+    if (i < 0) return;
+    Gate& G = g.d.gates[i];
+    if (g.rng.f01() < 0.5f) {
+        G.cx = 0;
+        G.motion = kMoveSlide;
+        G.amp = kHW - G.hw - 0.3f;
+        G.period = g.rng.range(4.0f, 6.5f);
+        G.phase = g.rng.f01();
+    }
+    G.t0 = t0;
+    G.t1 = t0 + dur;
+    if (g.rng.f01() < 0.3f) G.cycle = dur + g.rng.range(5.0f, 9.0f);
+}
+
+// One of the rows' gates blinks in and out for the rest of the level (a stateful kind never: it would lose its count).
+void addBlinker(Gen& g, int i) {
+    if (i < 0 || i >= g.d.gateCount) return;
+    Gate& G = g.d.gates[i];
+    if (G.t1 > 0 || G.kind == kGReservoir || G.kind == kGMystery || G.kind == kGCharge || G.kind == kGCountdown) return;
+    const float on = g.rng.range(4.0f, 7.0f);
+    G.t0 = g.rng.range(0.0f, 4.0f);
+    G.t1 = G.t0 + on;
+    G.cycle = on + g.rng.range(3.0f, 5.0f);
 }
 
 // A boost orb: one of these upgrades for kBoostSeconds (each reads its rank every tick, so it can come and go).
@@ -579,7 +617,13 @@ void buildRecipe(Gen& g, int recipe, int rows) {
                 for (int c = 0; c < 3; ++c) {
                     if (c == bad) badCalc(g, z[r], xs[c]);
                     else if (c == (bad + 1) % 3) goodCalc(g, z[r], xs[c]);
-                    else if (g.powOK && r == rows - 2 && g.rng.f01() < 0.6f) addCalc(g, z[r], xs[c], kGPow, 2, 1.2f);
+                    else if (g.powOK && r == rows - 2 && g.rng.f01() < 0.6f) {
+                        // x² would leave a fresh shot at 1 (nothing below it powers its column): an equation that
+                        // works on any shot instead, (x+1)² and its like
+                        const int f = pickFormula(g, 1);
+                        if (f >= 0) addCalc(g, z[r], xs[c], kGEquation, f, 1.2f);
+                        else addMulGate(g, z[r], xs[c], 0.3f);
+                    }
                     else addMulGate(g, z[r], xs[c], 0.3f);
                 }
             }
@@ -968,6 +1012,17 @@ static void fillLevel(LevelDef& d, Gen& g) {
         addHazard(g, zs[rows / 2] + 1.5f, d.targetT * g.rng.range(0.25f, 0.55f), 7.0f);
     }
     if (d.handMade && g.local == 6) addBoost(g, d.targetT * 0.3f, 0.0f);
+    // temporary gates from level 7 (the hand-made seventh and tenth show one each): a bonus between two rows, and now
+    // and then a gate of the rows that blinks in and out
+    if (kind != kHoldout && g.world * 60 + g.local >= 7) {
+        if (d.handMade ? (g.local == 7 || g.local == 10) : g.rng.f01() < 0.45f) {
+            float zs[8];
+            rowsFor(d, rows, zs);
+            const int r = int(g.rng.next() % u32(maxv(1, rows - 1)));
+            addBonusGate(g, (zs[r] + zs[minv(r + 1, rows - 1)]) * 0.5f, d.targetT * g.rng.range(0.15f, 0.55f), g.rng.range(6.0f, 9.0f));
+        }
+        if (!d.handMade && d.gateCount > 3 && g.rng.f01() < 0.35f) addBlinker(g, int(g.rng.next() % u32(d.gateCount)));
+    }
     // world 1's first levels: gentler (no dividers before level 3, two rows on level 1)
     if (g.world == 0 && g.local < 3)
         for (int i = 0; i < d.gateCount; ++i)

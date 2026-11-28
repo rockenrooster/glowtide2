@@ -89,9 +89,13 @@ void describe(const LevelDef& d) {
                 d.local, kindName(d.kind), kWorldDefs[d.world].name, kMountains[d.mountain].name, recipeName(d.recipe), d.plan, d.len,
                 d.targetT);
     std::printf("  P %lld U %lld H %lld, base flow %.1f/s\n", (long long)d.P, (long long)d.U, (long long)d.H, d.baseFlow);
-    for (int g = 0; g < d.gateCount; ++g)
-        std::printf("  gate %2d z %5.1f x %5.1f hw %.2f %s k %d motion %d\n", g, d.gates[g].z, d.gates[g].cx, d.gates[g].hw,
-                    gateKindName(d.gates[g].kind), d.gates[g].k, d.gates[g].motion);
+    for (int g = 0; g < d.gateCount; ++g) {
+        const Gate& G = d.gates[g];
+        std::printf("  gate %2d z %5.1f x %5.1f hw %.2f %s k %d motion %d", g, G.z, G.cx, G.hw, gateKindName(G.kind), G.k, G.motion);
+        if (G.t1 > 0) std::printf(" there %.1f-%.1f s", G.t0, G.t1);
+        if (G.cycle > 0) std::printf(", every %.1f s", G.cycle);
+        std::printf("\n");
+    }
     for (int b = 0; b < d.barrierCount; ++b)
         std::printf("  wall %d z %5.1f x %5.1f..%5.1f hp %lld\n", b, d.barriers[b].z, d.barriers[b].x0, d.barriers[b].x1, (long long)d.barriers[b].health);
     for (int w = 0; w < d.waveCount; ++w)

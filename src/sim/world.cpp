@@ -461,7 +461,7 @@ float World::gateHwNow(int g) const {
 
 bool World::gateWorking(int g) const {
     const Gate& G = def.gates[g];
-    if (G.t1 > 0 && (time() < G.t0 || time() >= G.t1)) return false;  // a hazard not there now
+    if (!gatePresent(G, time())) return false;  // a temporary gate not there now
     return !gateGone[g] && tickCount >= gateOffUntil[g] && !(gateSabotage[g] >= 0 && gateSabMode[g] == 1);
 }
 
@@ -834,6 +834,9 @@ void World::gates() {
     float passX[kMaxGates] = {};
     i32 snuffed[kMaxGates] = {};
     i32 poured[kMaxGates] = {};
+    i64 mathOut[kMaxGates];  // the calculator: the last shot's power after it, in units (-1: none this tick)
+    i8 mathDown[kMaxGates] = {};
+    for (int g = 0; g < def.gateCount; ++g) mathOut[g] = -1;
     const int nBefore = s.n;
     const int kindle = rank(kUKindle);
     const int purify = rank(kUPurify);
@@ -850,7 +853,7 @@ void World::gates() {
             if (s.bits[i] & bit) continue;
             s.bits[i] |= bit;
             if (gateGone[g] || tickCount < gateOffUntil[g]) continue;
-            if (G.t1 > 0 && (tNow < G.t0 || tNow >= G.t1)) continue;  // a hazard not there now
+            if (!gatePresent(G, tNow)) continue;  // a temporary gate not there now
             if (gateSabotage[g] >= 0 && gateSabMode[g] == 1) {  // jammed: it passes nothing
                 s.power[i] = 0;
                 ++snuffed[g];
@@ -900,6 +903,8 @@ void World::gates() {
                 if (after > before) produced += after - before;
                 if (after <= 0) ++snuffed[g];
                 if (gateHurts(kind)) s.chain[i] = 0;
+                mathOut[g] = after / maxv<i64>(1, def.P);
+                mathDown[g] = after < before ? 1 : 0;
                 ++passes[g];
                 passX[g] += s.x[i];
                 continue;
@@ -979,9 +984,9 @@ void World::gates() {
     const float t = time();
     for (int g = 0; g < def.gateCount; ++g) {
         const Gate& G = def.gates[g];
-        if (G.t1 > 0) {  // a hazard comes, and goes
-            if (t - kTick < G.t0 && t >= G.t0) addEvent(kEvGateChange, gateX[g], G.z, g, 8);
-            if (t - kTick < G.t1 && t >= G.t1) addEvent(kEvGateChange, gateX[g], G.z, g, 9);
+        if (G.t1 > 0) {  // a temporary gate comes, and goes
+            const bool now = gatePresent(G, t), before = gatePresent(G, t - kTick);
+            if (now != before) addEvent(kEvGateChange, gateX[g], G.z, g, now ? 8 : 9);
         }
         if (gateKind[g] == kGReservoir && passes[g] > 0 && gateFill[g] > 0 && gateRevealed[g]) {
             const int pour = int(minv<i64>(gateFill[g], 2));
@@ -1009,6 +1014,7 @@ void World::gates() {
         if (gateKind[g] == kGCountdown) gateK[g] = maxv(2, G.k - int(gateFill[g] / 100));
         if (!passes[g]) continue;
         const int kind = gateKindNow(g);
+        if (mathOut[g] >= 0) addEvent(kEvGateMath, passX[g] / float(passes[g]), G.z, g, mathDown[g], mathOut[g]);
         if (gateHurts(kind))
             addEvent(kEvGateDiv, passX[g] / float(passes[g]), G.z, g, snuffed[g]);
         else if (kind == kGReservoir)

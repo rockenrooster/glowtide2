@@ -111,6 +111,7 @@ private:
     Beam beams_[96];
     int beamHead_ = 0;
     float gateFlash_[sim::kMaxGates] = {};
+    float gatePopT_[sim::kMaxGates] = {};  // when a calculator gate last showed a shot's new power
     float enemyFlash_[sim::kMaxEnemies] = {};
     float towerRise_[sim::kMaxTowers] = {};
     float upgradePunch_ = 0;
