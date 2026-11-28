@@ -222,7 +222,7 @@ void World::addEvent(u8 type, float x, float z, i32 a, i32 b, i64 v, float x2, f
 // ---- queries ---------------------------------------------------------------------------------------------------
 int World::lanternCount() const {
     const int r = rank(kUTwinLantern);
-    return r ? int(kUpgrades[kUTwinLantern].extra[r - 1]) : 1;
+    return r ? int(kUpgrades[kUTwinLantern].extra[ri(kUTwinLantern)]) : 1;
 }
 
 float World::lanternX(int k) const {
@@ -246,7 +246,7 @@ float World::aimMax() const {
 
 float World::fireRate() const {
     float r = tune.fireRate;
-    if (const int q = rank(kUQuickfire)) r *= kUpgrades[kUQuickfire].rate[q - 1];
+    if (rank(kUQuickfire)) r *= kUpgrades[kUQuickfire].rate[ri(kUQuickfire)] * over(kUQuickfire);
     if (time() < overdriveUntil) r *= kUpgrades[kUOverdrive].power[0];
     if (time() < rallyUntil) r *= 1.5f;
     if (time() < fireSlowUntil) r *= 0.5f;
@@ -255,7 +255,7 @@ float World::fireRate() const {
 
 i64 World::wispPower() const {
     i64 p = maxv<i64>(1, def.P);
-    if (const int r = rank(kURadiant)) p = satMul(p, i64(kUpgrades[kURadiant].power[r - 1]));
+    if (rank(kURadiant)) p = satMul(p, i64(kUpgrades[kURadiant].power[ri(kURadiant)] * over(kURadiant)));
     return p;
 }
 
@@ -345,7 +345,7 @@ float World::gateFactorShown(int g) const {
     if (k == kGReservoir) return float(gateFill[g]);
     float f = float(k == kGCharge || k == kGCountdown ? gateK[g] : G.k);
     if (k == kGMul || k == kGCharge || k == kGCountdown) {
-        if (const int r = rank(kUKindle)) f = std::ceil(f * kUpgrades[kUKindle].power[r - 1]);
+        if (rank(kUKindle)) f = std::ceil(f * kUpgrades[kUKindle].power[ri(kUKindle)]);
     } else if (k == kGHeavy) {
         if (rank(kUKindle) >= 3) f += 1;
     }
@@ -355,7 +355,7 @@ float World::gateFactorShown(int g) const {
 
 float World::gateHwNow(int g) const {
     float hw = gateHw[g];
-    if (const int r = rank(kUWiden)) hw *= kUpgrades[kUWiden].power[r - 1];
+    if (rank(kUWiden)) hw *= kUpgrades[kUWiden].power[ri(kUWiden)];
     return hw;
 }
 
@@ -547,15 +547,15 @@ int World::emitShot(float x, float z, i64 power, int kind, u32 sflags, float spe
     produced += power;
     // Charms that mark a shot as it leaves (GD 10.2: they apply to wisps and barrels alike).
     if (rank(kUEmber)) s.state[i] |= kSsBurn;
-    if (const int r = rank(kULucky)) {
-        if (float(s.seed[i]) < 255.0f * kUpgrades[kULucky].power[r - 1]) {
+    if (rank(kULucky)) {
+        if (float(s.seed[i]) < 255.0f * kUpgrades[kULucky].power[ri(kULucky)]) {
             s.state[i] |= kSsStar;
             s.power[i] = s.power0[i] = satMul(power, i64(kUpgrades[kULucky].extra[0]));
             s.flags[i] |= kSfPierceArmor;
             produced += s.power[i] - power;
         }
     }
-    if (const int r = rank(kUPhasing)) s.aux[i] = u8(kUpgrades[kUPhasing].rate[r - 1]);
+    if (rank(kUPhasing)) s.aux[i] = u8(kUpgrades[kUPhasing].rate[ri(kUPhasing)]);
     if (time() < rallyUntil && kind == 0) s.state[i] |= kSsRally;
     return i;
 }
@@ -567,7 +567,7 @@ void World::fire() {
     shotCredit -= 1.0f;
     const int n = lanternCount();
     const i64 p = wispPower();
-    const int fan = rank(kUFanfire) ? int(kUpgrades[kUFanfire].rate[rank(kUFanfire) - 1]) : 1;
+    const int fan = rank(kUFanfire) ? int(kUpgrades[kUFanfire].rate[ri(kUFanfire)]) : 1;
     const float spread = kUpgrades[kUFanfire].radius * (kPi / 180.0f);
     for (int k = 0; k < n; ++k) {
         const float lx = lanternX(k);
@@ -632,7 +632,7 @@ void World::moveShots(float dt) {
             x += clampv(s.tx[i] - x, -4.0f * dt, 4.0f * dt);
         }
         if (s.kind[i] == kUGlaive) {
-            const float reach = kUpgrades[kUGlaive].extra[maxv(0, rank(kUGlaive) - 1)];
+            const float reach = kUpgrades[kUGlaive].extra[ri(kUGlaive)];
             if (!(s.state[i] & kSsReturning) && z - s.z0[i] >= reach) {
                 s.state[i] |= kSsReturning;
                 s.vz[i] = -std::fabs(s.vz[i]);
@@ -758,7 +758,7 @@ void World::gates() {
             int k = (kind == kGCharge || kind == kGCountdown) ? gateK[g] : (gateKind[g] == kGDiv ? 2 : G.k);
             if (kind == kGCharge) gateFill[g] += s.power[i];
             if (kind == kGCountdown) ++gateFill[g];
-            if (kindle) k = int(std::ceil(float(k) * kUpgrades[kUKindle].power[kindle - 1]));
+            if (kindle) k = int(std::ceil(float(k) * kUpgrades[kUKindle].power[minv(2, kindle - 1)]));
             if (gold) k *= 2;
             if (s.state[i] & kSsRally) {
                 k += 1;
@@ -766,8 +766,9 @@ void World::gates() {
             }
             if (chainRank) {
                 s.chain[i] = u8(minv(250, s.chain[i] + 1));
-                if (s.chain[i] >= 2) s.power[i] = scaleP(s.power[i], 1.0f + kUpgrades[kUChainlink].power[chainRank - 1]);
+                if (s.chain[i] >= 2) s.power[i] = scaleP(s.power[i], 1.0f + kUpgrades[kUChainlink].power[minv(2, chainRank - 1)] * over(kUChainlink));
             }
+            k = maxv(1, k);
             const i64 p = s.power[i];
             const int room = maxv(0, capS_ - reserve_ - s.n);
             const int c = minv(k - 1, room);
@@ -1016,13 +1017,12 @@ void World::shotsHitEnemies() {
         s.hits[i] = u8(minv(255, s.hits[i] + 1));
         // On-hit charms and ammunition (GD 7.3; CT 2).
         if ((s.state[i] & kSsBurn) && e.hp[best] > 0 && !(kEnemies[e.kind[best]].traits & kTNoBurn)) {
-            const int r = rank(kUEmber);
-            e.burn[best] = maxv(e.burn[best], scaleP(minv(before, e.hpMax[best]), kUpgrades[kUEmber].power[maxv(0, r - 1)]));
+            e.burn[best] = maxv(e.burn[best], scaleP(minv(before, e.hpMax[best]), kUpgrades[kUEmber].power[ri(kUEmber)] * over(kUEmber)));
             e.burnT[best] = 3.0f;
         }
-        if (f & kSfChain) chain(best, before, int(kUpgrades[kUArc].extra[maxv(0, rank(kUArc) - 1)]), kUpgrades[kUArc].radius, kUArc);
-        if (const int r = rank(kUStatic)) {
-            const int every = int(kUpgrades[kUStatic].rate[r - 1]);
+        if (f & kSfChain) chain(best, before, int(kUpgrades[kUArc].extra[ri(kUArc)]), kUpgrades[kUArc].radius, kUArc);
+        if (rank(kUStatic)) {
+            const int every = maxv(1, int(kUpgrades[kUStatic].rate[ri(kUStatic)]));
             if (s.hits[i] % every == 0) chain(best, scaleP(before, kUpgrades[kUStatic].power[0]), 3, kUpgrades[kUStatic].radius, kUStatic);
         }
         if (f & kSfSplash) {
@@ -1032,8 +1032,7 @@ void World::shotsHitEnemies() {
             s.power[i] = 0;
         }
         if (s.power[i] <= 0 && rank(kUShrapnel) && !(s.state[i] & kSsFragment) && s.kind[i] != kUPlasma) {
-            const int r = rank(kUShrapnel);
-            const int nf = int(kUpgrades[kUShrapnel].rate[r - 1]);
+            const int nf = int(kUpgrades[kUShrapnel].rate[ri(kUShrapnel)]);
             const i64 fp = maxv<i64>(1, scaleP(s.power0[i], kUpgrades[kUShrapnel].power[0]));
             for (int q = 0; q < nf; ++q) {
                 const float a = (float(q) - 0.5f * float(nf - 1)) * 0.26f;
@@ -1177,7 +1176,7 @@ i64 World::hitEnemy(int i, i64 power, u32 sflags, int upg, float fromX, float fr
             e.chill[i] = 2.0f;
             e.chillN[i] = u8(minv(3, e.chillN[i] + 1));
             if (e.chillN[i] >= 3) {
-                e.frozen[i] = kUpgrades[kUFrostLance].extra[maxv(0, rank(kUFrostLance) - 1)];
+                e.frozen[i] = kUpgrades[kUFrostLance].extra[ri(kUFrostLance)];
                 e.chillN[i] = 0;
             }
         }

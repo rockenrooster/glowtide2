@@ -283,6 +283,9 @@ public:
     bool enemyHidden(int i) const;  // stealth, not yet seen
     float goalLeft() const;         // the share of the goal still to go
     int rank(int upgrade) const { return upgrade > 0 && upgrade < kUCount ? ranks[upgrade] : 0; }
+    // An upgrade's row index (its rank, I..III; the rows hold three) and the strength ranks IV and V add in ENDLESS.
+    int ri(int upgrade) const { return clampv(rank(upgrade) - 1, 0, 2); }
+    float over(int upgrade) const { return 1.0f + 0.4f * float(maxv(0, rank(upgrade) - 3)); }
     float gateFactorShown(int g) const;  // the factor on its label now (with KINDLE, GOLDEN TOUCH, sabotage)
     int gateKindNow(int g) const;
     float gateHwNow(int g) const;

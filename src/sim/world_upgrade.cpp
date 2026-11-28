@@ -178,7 +178,7 @@ void World::blessing(int u) {
 void World::barrelsFire(float dt) {
     const float boost = (time() < overdriveUntil ? kUpgrades[kUOverdrive].power[0] : 1.0f) * (time() < rallyUntil ? 1.5f : 1.0f) *
                         (time() < fireSlowUntil ? 0.5f : 1.0f);
-    const i64 radiant = rank(kURadiant) ? i64(kUpgrades[kURadiant].power[rank(kURadiant) - 1]) : 1;
+    const i64 radiant = rank(kURadiant) ? i64(kUpgrades[kURadiant].power[ri(kURadiant)] * over(kURadiant)) : 1;
     const float x0 = launcherX;
     for (int b = 0; b < barrelCount; ++b) {
         const int u = barrels[b];
@@ -188,7 +188,7 @@ void World::barrelsFire(float dt) {
         barrelCredit[b] += U.rate[ri] * boost * dt;
         if (barrelCredit[b] < 1.0f) continue;
         barrelCredit[b] -= 1.0f;
-        const i64 p = mulF(maxv<i64>(1, def.P) * radiant, U.power[ri]);
+        const i64 p = mulF(maxv<i64>(1, def.P) * radiant, U.power[ri] * over(u));
         addEvent(kEvBarrelFire, x0, kMuzzleZ, u);
         switch (u) {
             case kUScatter: {
@@ -317,13 +317,14 @@ void World::barrelsFire(float dt) {
 void World::towersTick(float dt) {
     const float t = time();
     const float rally = t < rallyUntil ? 2.0f : 1.0f;
-    const i64 U1 = maxv<i64>(1, def.U);
+    const i64 U1base = maxv<i64>(1, def.U);
     for (int k = 0; k < kMaxTowers; ++k) {
         Tower& T = towers[k];
         if (!T.kind) continue;
         const UpgradeDef& D = kUpgrades[T.kind];
         const int ri = minv(2, rank(T.kind) - 1);
         if (ri < 0) continue;
+        const i64 U1 = maxv<i64>(1, i64(double(U1base) * double(over(T.kind))));
         if (T.pips <= 0) {
             T.rebuild -= dt;
             if (T.rebuild <= 0) {
@@ -497,7 +498,7 @@ void World::towersTick(float dt) {
                 for (int q = 0; q < e.n; ++q) {
                     if (e.hp[q] <= 0 || enemyAir(q)) continue;
                     const float ex = e.x[q] - M.x, ez = e.z[q] - M.z;
-                    if (ex * ex + ez * ez < D.radius * D.radius) damageEnemy(q, mulF(U1, D.power[maxv(0, ri)]), kUMinefield, true);
+                    if (ex * ex + ez * ez < D.radius * D.radius) damageEnemy(q, mulF(U1base, D.power[maxv(0, ri)] * over(kUMinefield)), kUMinefield, true);
                 }
                 addEvent(kEvMineBoom, M.x, M.z, k);
                 M.armIn = D.rate[maxv(0, ri)];
@@ -517,7 +518,7 @@ void World::towersTick(float dt) {
             if (e.z[j] < wz + r && e.zp[j] >= wz + r - 0.05f) {
                 e.z[j] = wz + r;
                 ++chewing;
-                if (tickCount % 10 == 0) damageEnemy(j, maxv<i64>(1, mulF(U1, D.power[maxv(0, ri)] / 6.0f)), kUSpikes, true);
+                if (tickCount % 10 == 0) damageEnemy(j, maxv<i64>(1, mulF(U1base, D.power[maxv(0, ri)] * over(kUSpikes) / 6.0f)), kUSpikes, true);
                 if (e.kind[j] == kEPistonRam) spikeHp = 0;
             }
         }
@@ -533,7 +534,9 @@ void World::towersTick(float dt) {
 
 // ---- allies ------------------------------------------------------------------------------------------------------
 void World::alliesTick(float dt) {
-    const i64 U1 = maxv<i64>(1, def.U);
+    // ceiling: one unit for every ally, grown by the strongest's rank past III (per ally if ENDLESS builds diverge)
+    const float ov = maxv(maxv(over(kUGolem), over(kUKnights)), maxv(over(kUDrones), over(kUPhoenix)));
+    const i64 U1 = maxv<i64>(1, i64(double(def.U) * double(ov)));
     // Guardian golems hold the front line.
     if (const int r = rank(kUGolem)) {
         const UpgradeDef& D = kUpgrades[kUGolem];
@@ -709,7 +712,7 @@ void World::powersTick(float dt) {
         upgradeT[kUOverdrive] -= dt;
         if (upgradeT[kUOverdrive] <= 0) {
             const UpgradeDef& D = kUpgrades[kUOverdrive];
-            upgradeT[kUOverdrive] = D.rate[minv(2, r - 1)];
+            upgradeT[kUOverdrive] = D.rate[minv(2, r - 1)] / over(kUOverdrive);
             overdriveUntil = t + D.extra[0];
             addEvent(kEvPower, launcherX, kMuzzleZ, kUOverdrive);
         }
@@ -719,7 +722,7 @@ void World::powersTick(float dt) {
         if (!r) return false;
         upgradeT[u] -= dt;
         if (upgradeT[u] > 0) return false;
-        upgradeT[u] = kUpgrades[u].rate[minv(2, r - 1)];
+        upgradeT[u] = kUpgrades[u].rate[minv(2, r - 1)] / over(u);
         return true;
     };
     if (due(kUMeteor)) {
