@@ -68,7 +68,8 @@ static void testContent() {
     G2_CHECK(worldOfLevel(60) == 0 && localOfLevel(60) == 60);
     G2_CHECK(worldOfLevel(61) == 1 && localOfLevel(61) == 1);
     G2_CHECK(worldOfLevel(600) == 9 && localOfLevel(600) == 60);
-    G2_CHECK(levelKindOfLocal(60) == kTitan && levelKindOfLocal(10) == kFortress && levelKindOfLocal(5) == kFestival);
+    G2_CHECK(levelKindOfLocal(60) == kTitan && levelKindOfLocal(10) == kFortress && levelKindOfLocal(5) == kSiege);
+    for (int local = 1; local <= 60; ++local) G2_CHECK(levelKindOfLocal(local) != kFestival);  // no festivals since 2026-11-28
 }
 
 // A bare lane: one gate, no enemy, a stream from x = 0.

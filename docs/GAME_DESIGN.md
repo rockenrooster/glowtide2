@@ -391,7 +391,7 @@ muzzle.
 | Titan | The world's named boss mountain (9.5) | Each world's level 60 |
 | Holdout | Survive until dawn (40-60 s); the mountain cannot be hurt; waves grow | Local levels 15 and 45 |
 | Gauntlet | No mountain: clear 4 to 6 waves | Local levels 25 and 55 |
-| Festival | No enemy, cannot be lost: rich gates, an upgrade rain, a lantern-paper target that soaks up the flood for show; stars by upgrades opened | Local levels 5 and 35 |
+| ~~Festival~~ | Removed 2026-11-28 (the owner: "the geode levels that are meaningless"): it had no enemy, could not be lost, and its upgrade rain ended with the level. Locals 5 and 35 are Sieges | (none) |
 
 No kind other than Siege twice in a row (G1).
 
@@ -409,7 +409,7 @@ next world's dressing (G1 VD 16's rule), so play never stops.
 | New upgrades | Local 2, 6, 12, 22, 32 (offered in at least the next three levels) |
 | New mountain forms | Local 1, 11, 21, 31; the Titan at 60 |
 | Fortresses | 10, 20, 30, 40, 50 |
-| Specials | Festival 5, 35; Holdout 15, 45; Gauntlet 25, 55 |
+| Specials | Holdout 15, 45; Gauntlet 25, 55 (Festival 5, 35 removed 2026-11-28: Sieges now) |
 | Elites | From 30 |
 | Hard spikes | One in every 8 to 12 levels (12.6) |
 | New gate kinds | World 1: × ÷ +N; 2: heavy; 3: mystery, flip; 5: charging; 6: countdown. A gate kind's first level is gentle |

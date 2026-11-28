@@ -549,7 +549,9 @@ const char* recipeName(int r) { return r >= 0 && r < kRecipeCount ? kRecipeNames
 int levelKindOfLocal(int local) {
     if (local == 60) return kTitan;
     if (local % 10 == 0) return kFortress;
-    if (local == 5 || local == 35) return kFestival;
+    // Locals 5 and 35 were festivals (no enemy, no mountain, an upgrade rain that ends with the level): the owner,
+    // 2026-11-28, "get rid of the geode levels that are meaningless". They are sieges now.
+    // ponytail: the festival's code paths stay, unused; delete them if the kind is not brought back.
     if (local == 15 || local == 45) return kHoldout;
     if (local == 25 || local == 55) return kGauntlet;
     return kSiege;
