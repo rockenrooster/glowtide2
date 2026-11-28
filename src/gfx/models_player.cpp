@@ -299,6 +299,16 @@ MeshCpu buildMine() {
     return finish(m, 14);
 }
 
+// A lamp post at the causeway's edge (GLOWTIDE's): a slim dark post, a ring, a warm globe of light.
+MeshCpu buildLamp() {
+    SdfModel m;
+    m.cylinder({0, 0.08f, 0}, 0.08f, 0.16f, 0x2A2438, 0.04f);
+    m.capsule({0, 0.1f, 0}, {0, 1.25f, 0}, 0.05f, 0.035f, 0x3A3448, 0.03f).gloss = 180;
+    m.torus({0, 1.28f, 0}, 0.13f, 0.025f, 0x6A5A78, 0.02f);
+    glowSphere(m, {0, 1.4f, 0}, 0.13f, 0xFFE2A0);
+    return finish(m, 16);
+}
+
 MeshCpu buildSpikes() {
     SdfModel m;  // a metre of thorn wall (stretched along x by the view)
     m.box({0, 0.25f, 0}, {0.5f, 0.25f, 0.25f}, 0.05f, 0x3A2A1A, 0.05f);

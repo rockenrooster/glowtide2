@@ -53,6 +53,7 @@ MeshCpu buildSnuffer();
 MeshCpu buildRing();
 MeshCpu buildMine();
 MeshCpu buildSpikes();
+MeshCpu buildLamp();  // a lamp post at the causeway's edge
 MeshCpu buildProp(int world, int k);  // three prop kinds a world
 MeshCpu buildAmmo(int upgrade);       // a barrel's ammunition that reads as an object (cannonball, saw, glaive, rocket, orb, shell)
 

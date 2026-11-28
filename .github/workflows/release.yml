@@ -106,11 +106,11 @@ jobs:
           if [ "$G2_SIGNED" = secrets ]; then
             signing="Signed with the key in the repository's signing secrets."
           else
-            signing="Signed with a debug key made for this run (no signing secrets are set): it installs only where GLOWTIDE2 is not installed, so uninstall any earlier build first (its progress goes with it)."
+            signing="Signed with a debug key made for this run (no signing secrets are set): it installs only where GLOWTIDE 2 is not installed, so uninstall any earlier build first (its progress goes with it)."
           fi
           prev=$(git tag --list 'build-*' --sort=-version:refname | grep -vx "$tag" | head -n 1 || true)
           {
-            echo "GLOWTIDE2 $version, build $count: commit \`$short\`, built $(date -u '+%Y-%m-%d %H:%M') UTC."
+            echo "GLOWTIDE 2 $version, build $count: commit \`$short\`, built $(date -u '+%Y-%m-%d %H:%M') UTC."
             echo
             echo "**Install:** on the phone, download \`glowtide2.apk\` and open it (Android asks once to allow installs from the browser). Android 10 or later, 64-bit ARM, OpenGL ES 3.0."
             echo
@@ -129,9 +129,9 @@ jobs:
             echo "\`glowtide2-symbols.zip\`: the unstripped native libraries of this build, for reading a crash report (ndk-stack)."
           } > "$RUNNER_TEMP/notes.md"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "title=GLOWTIDE2 $version build $count" >> "$GITHUB_OUTPUT"
+          echo "title=GLOWTIDE 2 $version build $count" >> "$GITHUB_OUTPUT"
           {
-            echo "### GLOWTIDE2 $version build $count ($short)"
+            echo "### GLOWTIDE 2 $version build $count ($short)"
             echo "APK: $(stat -c %s out/glowtide2.apk) bytes. $signing"
           } >> "$GITHUB_STEP_SUMMARY"
 

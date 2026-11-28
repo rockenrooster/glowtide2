@@ -77,6 +77,7 @@ bool View::initGraphics(Renderer& r) {
     ring_ = r.addMesh(buildRing());
     mine_ = r.addMesh(buildMine());
     spikes_ = r.addMesh(buildSpikes());
+    lamp_ = r.addMesh(buildLamp());
     for (int k = 0; k < kGateKinds; ++k) post_[k] = r.addMesh(buildGateFrame(k, 1.0f));
     for (int k = 0; k < 6; ++k) geode_[k] = r.addMesh(buildGeode(k));
     for (int u = 0; u < kUCount; ++u) {
@@ -870,6 +871,10 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
                                           P.alive ? one : V3{0.3f, 0.3f, 0.3f}, P.alive ? 1.2f : 0.0f);
         }
     }
+    // lamp posts along both edges of the causeway (GLOWTIDE's), their globes in the world's own light
+    for (float z = 3.0f; z < len - 1.0f; z += 6.5f)
+        for (int side = -1; side <= 1; side += 2)
+            put(lamp_, kProgStatic, {float(side) * (kHW + 0.32f), 0, z}, 0, one * 1.4f, 0, lin(look.flood) * 0.6f + V3{0.4f, 0.4f, 0.4f}, 1.3f);
     // the world's props in the distance
     for (int k = 0; k < 10; ++k) {
         const float side = (k & 1) ? 1.0f : -1.0f;
