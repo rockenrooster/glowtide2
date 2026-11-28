@@ -5,7 +5,7 @@
 #define G2_TUNING(X)                                                                                                  \
     /* ---- gameplay (GAME_DESIGN 6) ---- */                                                                         \
     X(fireRate, 12.0f)          /* wisps a second */                                                                 \
-    X(wispSpeed, 8.0f)          /* m/s up the lane */                                                                \
+    X(wispSpeed, 9.0f)          /* m/s up the lane */                                                                \
     X(gloomSpeed, 3.2f)                                                                                              \
     X(bruteSpeed, 2.0f)                                                                                              \
     X(homing, 0.8f)             /* m/s toward the launcher's x */                                                    \
@@ -17,8 +17,8 @@
     X(fanDecay, 0.5f)           /* time constant, s */                                                               \
     X(sepRadius, 0.96f)         /* of the two radii */                                                               \
     X(sepSpeed, 6.0f)                                                                                                \
-    X(capW, 2400.0f)                                                                                                 \
-    X(capG, 1000.0f)                                                                                                 \
+    X(capS, 3000.0f)            /* shots (GD 4.3) */                                                                                                 \
+    X(capE, 1200.0f)            /* enemies */                                                                                                 \
     X(capReserve, 64.0f)                                                                                             \
     X(coreHealth, 10.0f)                                                                                             \
     X(fightBase, 0.12f)         /* fight = fightBase + fightPerLevel * min(level, fightLevelCap) */                  \

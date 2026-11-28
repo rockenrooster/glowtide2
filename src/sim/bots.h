@@ -1,55 +1,56 @@
 #pragma once
-// Bots (GAME_DESIGN 8, VARIETY_DESIGN 12.1): they hold the thumb through the same Input a player produces, and see only
-// the lane (a geode's boon and health are drawn, so they may read them).
+// Bots (TECH_SPEC 3.7): they play through the same input a person does. greedy: the best line with upgrades by worth;
+// novice: late, noisy, takes only upgrades near its line; podless: greedy that never takes an upgrade; drafter: greedy
+// with ENDLESS's draft choices. The bake, the worth test, the soak and the tests use them.
 
 #include "core/rng.h"
 #include "sim/world.h"
 
 namespace g2::sim {
 
-// greedy: the competent player, who weighs a geode's cost against its boon; podless: greedy that gives geodes no worth
-// (a geode on its line is only a wall); hungry: aims at the nearest geode whenever one is on the lane.
-enum class BotKind { Greedy, Naive, Sweep, Idle, Podless, Hungry };
-bool botFromName(const char* name, BotKind& out);
-const char* botName(BotKind k);
+enum BotPolicy : u8 { kBotGreedy, kBotNovice, kBotPodless, kBotDrafter, kBotPolicies };
 
-class Bot {
-public:
-    void init(BotKind kind, u64 noiseSeed);
-    Input think(const World& w);  // once a tick
-    BotKind kind = BotKind::Greedy;
-    // What a straight stream from x delivers in the next 8 s (power), with the time geodes, plates and walls on the line
-    // take out of it; with `worth`, plus what the boons it would open are worth over the rest of the level, at
-    // `bestRate` (power a second of the best plain line).
-    float score(const World& w, float x, bool worth = false, float bestRate = 0) const;
-    int nearestGeode(const World& w, float* x) const;  // the alive geode nearest the lanterns, and where to aim at it
-    int geodeOnLine(const World& w, float x) const;    // the first alive geode a stream from x meets, or -1
+const char* botName(int policy);
+int botByName(const char* name);
 
-private:
-    // The gates, walls, snuffers, plates and geodes up the lane in z order, as score() walks them: built once a tick.
-    static constexpr int kItems = kMaxGates + kMaxBarriers + kMaxSnuffers + 2 * kMaxGeodes;
-    void buildOrder(const World& w) const;
-    mutable const World* orderWorld_ = nullptr;
-    mutable int orderTick_ = -1, orderN_ = 0;
-    mutable int order_[kItems] = {};
-    mutable float zs_[kItems] = {};
-    mutable float geoX_[kMaxGeodes] = {};
-
-    Rng rng_;
-    float hand_ = 0;       // where the thumb has the launcher go
-    float aim_ = 0;        // the decided position (applied after the reaction delay)
-    float applied_ = 0;    // the decision the hand is moving toward now
-    int nextDecision_ = 0;
-    float queued_[16] = {};
-    int queuedTick_[16] = {};
-    int qHead_ = 0, qCount_ = 0;
-    int defendUntil_ = -1;
-    float sweepDir_ = 1;
-    int commit_ = -1;    // a geode greedy has started on: it stays on it unless another line is far better
-    int commitDeadline_ = 0;  // the tick by which the stream must have taken a tenth of its health
-    i32 commitHealth_ = 0;
-    u32 givenUp_ = 0;    // geodes greedy committed to and could not crack (no worth from them again)
-    float rate_ = 0;     // the best plain line's rate, smoothed (sliders make it jump)
+struct Bot {
+    int policy = kBotGreedy;
+    float aim = 0;
+    int nextDecide = 0;
+    Rng rng;
+    void reset(int p, u64 seed) {
+        policy = p;
+        aim = 0;
+        nextDecide = 0;
+        rng.reseed(seed, 1234);
+    }
+    Input act(const World& w);
+    // ENDLESS: which of the offered upgrades it takes (index into `offers`).
+    int draft(const World& w, const u8* offers, int n, const u8* nextEnemies, int nextCount);
 };
+
+struct RunResult {
+    bool won = false;
+    float seconds = 0;
+    int core = 0;
+    i64 delivered = 0, spent = 0;
+    i64 peakTide = 0;
+    int peakShots = 0, peakEnemies = 0;
+    int opened = 0;
+    i64 damageBy[kUCount] = {};
+};
+
+struct RunOptions {
+    int policy = kBotGreedy;
+    u64 noise = 0;
+    float maxSeconds = 0;       // 0: 3.5 T
+    float enemyScale = 1.0f;
+    const u8* give = nullptr;   // upgrades granted at giveAt (the worth test)
+    int giveCount = 0;
+    float giveAt = 0;
+    bool noUpgrades = false;    // geodes and rings never open (podless's view of the world)
+};
+
+RunResult runLevel(const LevelDef& d, const RunOptions& o, World* scratch = nullptr);
 
 }  // namespace g2::sim

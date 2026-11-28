@@ -1,17 +1,18 @@
-// glowtide2_headless: simulation runs, bots, the level bake and offline audio renders (TECH_SPEC 4.8). No window.
+// glowtide2_headless: simulation runs, bots, the level bake, the worth test, ENDLESS's test (TECH_SPEC 3.8). No window.
+#include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <thread>
+#include <vector>
 
 #include "core/clock.h"
-#include "core/log.h"
 #include "core/tuning.h"
-#include "sim/bake.h"
 #include "sim/bots.h"
-#include "sim/level_build.h"
-#include "sim/fingerprint.h"
+#include "sim/levels.h"
 #include "sim/world.h"
-#include "tools/audio_render.h"
 
 using namespace g2;
 using namespace g2::sim;
@@ -20,12 +21,9 @@ namespace {
 
 struct Opt {
     const char* cmd = nullptr;
-    int level = 1, from = 1, to = 5, seeds = 1, jobs = 1, keepTo = 0, repairSeeds = 8, repairFrom = 0;
-    const char* repairOnly = nullptr;
-    bool levelSet = false, pairs = false, noEnemy = false, unbreakable = false, hashLevels = false, boss = false;
-    int world = 1;
-    float seconds = 0;
-    char bots[64] = "greedy";
+    int level = 1, from = 1, to = 10, seeds = 1, jobs = 4, iters = 6, upgrade = 0, stage = 1;
+    int bot = kBotGreedy;
+    float scale = 1.0f;
     const char* out = nullptr;
     const char* report = nullptr;
     const char* scene = nullptr;
@@ -45,35 +43,24 @@ bool parse(int argc, char** argv, Opt& o) {
             return v;
         };
         if (!std::strcmp(k, "--sim")) o.cmd = take();
-        else if (!std::strcmp(k, "--bake-levels")) o.cmd = "bake";
-        else if (!std::strcmp(k, "--render-audio")) {
-            o.cmd = "audio";
-            o.scene = take();
-        } else if (!std::strcmp(k, "--level")) o.level = o.from = o.to = std::atoi(take()), o.levelSet = true;
+        else if (!std::strcmp(k, "--render-audio")) o.cmd = "audio", o.scene = take();
+        else if (!std::strcmp(k, "--level")) o.level = o.from = o.to = std::atoi(take());
         else if (!std::strcmp(k, "--from")) o.from = std::atoi(take());
         else if (!std::strcmp(k, "--to")) o.to = std::atoi(take());
         else if (!std::strcmp(k, "--seeds")) o.seeds = std::atoi(take());
         else if (!std::strcmp(k, "--seed")) o.seed = u64(std::atoll(take()));
-        else if (!std::strcmp(k, "--seconds")) o.seconds = float(std::atof(take()));
         else if (!std::strcmp(k, "--jobs")) o.jobs = std::atoi(take());
-        else if (!std::strcmp(k, "--keep-to")) o.keepTo = std::atoi(take());
-        else if (!std::strcmp(k, "--repair-seeds")) o.repairSeeds = std::atoi(take());
-        else if (!std::strcmp(k, "--repair-only")) o.repairOnly = take();
-        else if (!std::strcmp(k, "--repair-from")) o.repairFrom = std::atoi(take());
-        else if (!std::strcmp(k, "--bot") || !std::strcmp(k, "--bots")) std::snprintf(o.bots, sizeof o.bots, "%s", take());
-        else if (!std::strcmp(k, "--pairs")) o.pairs = true;
-        else if (!std::strcmp(k, "--hash-levels")) o.hashLevels = true;
-        else if (!std::strcmp(k, "--world")) o.world = std::atoi(take());
-        else if (!std::strcmp(k, "--boss")) o.boss = true;
-        else if (!std::strcmp(k, "--no-enemy")) o.noEnemy = true;
-        else if (!std::strcmp(k, "--unbreakable")) o.unbreakable = true;
-        else if (!std::strcmp(k, "--out")) o.out = take();
+        else if (!std::strcmp(k, "--iters")) o.iters = std::atoi(take());
+        else if (!std::strcmp(k, "--upgrade")) o.upgrade = std::atoi(take());
+        else if (!std::strcmp(k, "--stage")) o.stage = std::atoi(take());
+        else if (!std::strcmp(k, "--scale")) o.scale = float(std::atof(take()));
+        else if (!std::strcmp(k, "--bot")) {
+            o.bot = botByName(take());
+            if (o.bot < 0) return false;
+        } else if (!std::strcmp(k, "--out")) o.out = take();
         else if (!std::strcmp(k, "--report")) o.report = take();
         else if (!std::strcmp(k, "--set")) {
-            if (!setTuningPair(take())) {
-                std::fprintf(stderr, "--set: unknown name or bad value\n");
-                return false;
-            }
+            if (!setTuningPair(take())) return false;
         } else {
             std::fprintf(stderr, "unknown argument %s\n", k);
             return false;
@@ -82,223 +69,281 @@ bool parse(int argc, char** argv, Opt& o) {
     return o.cmd != nullptr;
 }
 
-int forEachBot(const char* list, int (*fn)(BotKind, void*), void* user) {
-    char buf[64];
-    std::snprintf(buf, sizeof buf, "%s", list);
-    int rc = 0;
-    for (char* t = std::strtok(buf, ","); t; t = std::strtok(nullptr, ",")) {
-        BotKind k;
-        if (!botFromName(t, k)) {
-            std::fprintf(stderr, "unknown bot %s\n", t);
-            return 2;
+void describe(const LevelDef& d) {
+    std::printf("level %d (world %d local %d) %s, %s, mountain %s, recipe %s, plan %d, len %.0f, T %.0f s\n", d.number, d.world + 1,
+                d.local, kindName(d.kind), kWorldDefs[d.world].name, kMountains[d.mountain].name, recipeName(d.recipe), d.plan, d.len,
+                d.targetT);
+    std::printf("  P %lld U %lld H %lld, base flow %.1f/s\n", (long long)d.P, (long long)d.U, (long long)d.H, d.baseFlow);
+    for (int g = 0; g < d.gateCount; ++g)
+        std::printf("  gate %2d z %5.1f x %5.1f hw %.2f %s k %d motion %d\n", g, d.gates[g].z, d.gates[g].cx, d.gates[g].hw,
+                    gateKindName(d.gates[g].kind), d.gates[g].k, d.gates[g].motion);
+    for (int b = 0; b < d.barrierCount; ++b)
+        std::printf("  wall %d z %5.1f x %5.1f..%5.1f hp %lld\n", b, d.barriers[b].z, d.barriers[b].x0, d.barriers[b].x1, (long long)d.barriers[b].health);
+    for (int w = 0; w < d.waveCount; ++w)
+        std::printf("  wave %d at %.2f (%s) %s x%d elite %d\n", w, d.waves[w].at, d.waves[w].trigger ? "threshold" : "s",
+                    kEnemies[d.waves[w].kind].name, d.waves[w].count, d.waves[w].elite);
+    for (int k = 0; k < d.geodeCount; ++k)
+        std::printf("  geode %d t %.1f x %.1f %s hp %lld kind %d\n", k, d.geodes[k].t, d.geodes[k].x, kUpgrades[d.geodes[k].upgrade].name,
+                    (long long)d.geodes[k].hp, d.geodes[k].kind);
+    for (int k = 0; k < d.poolCount; ++k) std::printf("  pool %s\n", kUpgrades[d.pool[k]].name);
+}
+
+void printRun(const LevelDef& d, const RunResult& r, int policy) {
+    std::printf("{\"level\":%d,\"bot\":\"%s\",\"won\":%s,\"seconds\":%.1f,\"T\":%.0f,\"core\":%d,\"peakTide\":%lld,\"peakShots\":%d,"
+                "\"peakEnemies\":%d,\"opened\":%d}\n",
+                d.number, botName(policy), r.won ? "true" : "false", r.seconds, d.targetT, r.core, (long long)r.peakTide, r.peakShots,
+                r.peakEnemies, r.opened);
+}
+
+// ---- the bake (TS 3.8) ---------------------------------------------------------------------------------------------
+struct BakeOut {
+    BakedRow row{0, 1, 1, 0};
+    float greedyT = 0, margin = 0, novice = 0;
+    int core = 0;
+    int tries = 0;
+};
+
+BakeOut bakeLevel(int n, int iters) {
+    BakeOut best;
+    World w;
+    const int local = localOfLevel(n);
+    const WorldDef& W = kWorldDefs[worldOfLevel(n)];
+    const int kind = levelKindOfLocal(local);
+    float marginNeed = W.margin * (isHardSpike(local) ? 0.5f : 1.0f);
+    marginNeed = maxv(0.05f, marginNeed);
+    const float noviceNeed = W.novice;
+    (void)iters;
+    // The search (TS 3.8): the strongest enemy (uScale) at which greedy still wins with the world's margin and the novice
+    // wins its share of seeds; then the mountain's health (hScale) so greedy finishes near 0.9 T.
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        BakedRow row{attempt ? u32(hash64(u64(n) * 31u + u64(attempt))) : 0u, 1.0f, 1.0f, 0};
+        float novice = 0;
+        auto check = [&](float u) {
+            ++best.tries;
+            BakedRow r = row;
+            r.uScale = u;
+            const LevelDef d = makeLevel(n, r.seed, &r);
+            RunOptions om;
+            om.policy = kBotGreedy;
+            om.enemyScale = 1.0f + marginNeed;
+            if (!runLevel(d, om, &w).won) return false;
+            int nw = 0;
+            const int ns = 3;
+            for (int s2 = 0; s2 < ns; ++s2) {
+                RunOptions on;
+                on.policy = kBotNovice;
+                on.noise = u64(s2 + 1);
+                nw += runLevel(d, on, &w).won ? 1 : 0;
+                if (float(nw + (ns - 1 - s2)) / float(ns) + 1e-3f < noviceNeed) return false;  // cannot reach the line
+            }
+            novice = float(nw) / float(ns);
+            return novice + 1e-3f >= noviceNeed;
+        };
+        if (kind == kFestival) {
+            row.flags = 1;
+            best.row = row;
+            return best;
         }
-        rc |= fn(k, user);
-    }
-    return rc;
-}
-
-// One run as a G2SIM JSON line.
-void printRun(int level, BotKind bot, u64 seed, const RunResult& r) {
-    std::printf("G2SIM {\"level\":%d,\"bot\":\"%s\",\"seed\":%llu,\"result\":\"%s\",\"time\":%.2f,\"core\":%d,\"spire\":%d,"
-                "\"produced\":%lld,\"cancelled\":%lld,\"delivered\":%lld,\"share\":%.3f,\"lowest_gloom_z\":%.1f,\"peak_tide\":%lld,"
-                "\"peak_wisps\":%d,\"peak_glooms\":%d,\"tick_us\":[%.1f,%.1f,%.1f],\"hash\":\"%016llx\"}\n",
-                level, botName(bot), (unsigned long long)seed, r.result == Result::Win ? "win" : r.result == Result::Lose ? "lose" : "none",
-                double(r.time), r.core, r.spire, (long long)r.produced, (long long)r.cancelled, (long long)r.delivered,
-                double(r.share()), double(r.lowestGloomZ), (long long)r.peakTide, r.peakWisps, r.peakGlooms, double(r.tickUs[0]),
-                double(r.tickUs[1]), double(r.tickUs[2]), (unsigned long long)r.hash);
-    std::fflush(stdout);
-}
-
-int cmdRun(const Opt& o) {
-    struct Ctx {
-        const Opt* o;
-    } ctx{&o};
-    return forEachBot(
-        o.bots,
-        [](BotKind bot, void* u) {
-            const Opt& o = *static_cast<Ctx*>(u)->o;
-            for (int level = o.from; level <= o.to; ++level)
-                for (int s = 0; s < o.seeds; ++s) {
-                    const LevelDef def = levelFor(level);
-                    RunOptions ro;
-                    ro.seconds = o.seconds > 0 ? o.seconds : 3.5f * def.targetT + 10.0f;
-                    ro.measureTicks = true;
-                    ro.enemyOff = o.noEnemy;  // as the bake's Pa and Pn runs
-                    ro.unbreakable = o.noEnemy || o.unbreakable;
-                    printRun(level, bot, o.seed + u64(s), runLevel(def, bot, o.seed + u64(s), ro));
+        const bool timed = kind != kHoldout && kind != kGauntlet;
+        // the mountain's health: greedy (no margin) finishes near 0.9 T
+        auto tuneH = [&](int rounds) {
+            for (int k = 0; k < rounds; ++k) {
+                const LevelDef d = makeLevel(n, row.seed, &row);
+                RunOptions o;
+                o.policy = kBotGreedy;
+                const RunResult g = runLevel(d, o, &w);
+                if (!g.won) {
+                    row.hScale *= 0.6f;
+                    continue;
                 }
-            return 0;
-        },
-        &ctx);
+                const float r = g.seconds / maxv(1.0f, d.targetT);
+                best.greedyT = r;
+                best.core = g.core;
+                if (r >= 0.82f && r <= 1.0f) break;
+                row.hScale *= clampv(0.9f / r, 0.3f, 3.0f);
+            }
+        };
+        if (timed) {
+            row.uScale = 0.1f;
+            tuneH(4);
+        }
+        for (int pass = 0; pass < 2; ++pass) {
+            // enemy strength: a search in log space between 0.02 and 8
+            float lo = 0.02f, hi = 8.0f;
+            if (!check(lo)) {
+                if (timed) row.hScale *= 0.5f;
+                continue;
+            }
+            float good = lo, goodNovice = novice;
+            for (int s = 0; s < 7; ++s) {
+                const float mid = std::sqrt(lo * hi);
+                if (check(mid)) good = lo = mid, goodNovice = novice;
+                else hi = mid;
+            }
+            row.uScale = good;
+            novice = goodNovice;
+            if (!timed) {
+                row.flags = 1;
+                best.row = row;
+                best.margin = marginNeed;
+                best.novice = novice;
+                return best;
+            }
+            tuneH(3);
+            if (check(row.uScale) || check(row.uScale *= 0.8f)) {
+                row.flags = 1;
+                best.row = row;
+                best.margin = marginNeed;
+                best.novice = novice;
+                return best;
+            }
+            // a health change moved the contest: search again from here
+        }
+        best.row = row;
+    }
+    return best;
 }
 
-// Two runs of greedy on a level equal on every tick, and a third from a fresh init; --hash-levels: the levels the phones
-// compare (kHashLevels), otherwise --from to --to.
-int cmdDeterminism(const Opt& o) {
-    int failed = 0;
-    int list[64], n = 0;
-    if (o.hashLevels)
-        for (int l : kHashLevels) list[n++] = l;
-    else
-        for (int l = o.from; l <= o.to && n < 64; ++l) list[n++] = l;
-    for (int i = 0; i < n; ++i) {
-        const int level = list[i];
-        const LevelDef def = levelFor(level);
-        const float seconds = o.seconds > 0 ? o.seconds : 60.0f;
-        static World a, b;
-        Bot ba, bb;
-        a.init(def, o.seed);
-        b.init(def, o.seed);
-        ba.init(BotKind::Greedy, o.seed);
-        bb.init(BotKind::Greedy, o.seed);
-        const int ticks = int(seconds * 60.0f);
-        int bad = -1;
-        for (int t = 0; t < ticks && bad < 0; ++t) {
-            a.tick(ba.think(a));
-            b.tick(bb.think(b));
-            if (a.hash() != b.hash()) bad = t;
+int cmdBake(const Opt& o) {
+    const int from = clampv(o.from, 1, kCampaignLevels), to = clampv(o.to, from, kCampaignLevels);
+    std::vector<BakeOut> outs(size_t(to - from + 1));
+    std::atomic<int> next{from};
+    std::mutex mu;
+    const double t0 = nowSeconds();
+    auto worker = [&]() {
+        for (;;) {
+            const int n = next++;
+            if (n > to) return;
+            const BakeOut b = bakeLevel(n, o.iters);
+            std::lock_guard<std::mutex> lock(mu);
+            outs[size_t(n - from)] = b;
+            std::printf("[bake] %3d %s u %.3f h %.3f T %.2f novice %.2f tries %d%s\n", n, kindName(levelKindOfLocal(localOfLevel(n))),
+                        b.row.uScale, b.row.hScale, b.greedyT, b.novice, b.tries, b.row.flags ? "" : "  (not accepted)");
+            std::fflush(stdout);
         }
-        // A third run from a fresh init must land on the same hash (init resets everything).
-        a.init(def, o.seed);
-        ba.init(BotKind::Greedy, o.seed);
-        for (int t = 0; t < ticks; ++t) a.tick(ba.think(a));
-        const bool again = a.hash() == b.hash();
-        std::printf("determinism level %d: %s (hash %016llx%s)\n", level, bad < 0 && again ? "ok" : "FAILED",
-                    (unsigned long long)b.hash(), bad >= 0 ? ", diverged" : again ? "" : ", re-init differs");
-        if (bad >= 0 || !again) ++failed;
+    };
+    std::vector<std::thread> th;
+    for (int j = 0; j < maxv(1, o.jobs); ++j) th.emplace_back(worker);
+    for (auto& t : th) t.join();
+    int accepted = 0;
+    for (int n = from; n <= to; ++n) {
+        setBakedRow(n, outs[size_t(n - from)].row);
+        accepted += outs[size_t(n - from)].row.flags ? 1 : 0;
     }
-    return failed ? 1 : 0;
+    std::printf("[bake] %d of %d accepted in %.0f s\n", accepted, to - from + 1, nowSeconds() - t0);
+    if (o.out) {
+        FILE* f = std::fopen(o.out, "wb");
+        if (!f) return 1;
+        std::fprintf(f, "// The bake's table (TECH_SPEC 3.8): one row a campaign level: seed, health-unit scale, mountain-health scale, flags.\n"
+                        "// Written by glowtide2_headless --sim bake.\n");
+        for (int n = 1; n <= kCampaignLevels; ++n) {
+            const BakedRow& r = bakedRow(n);
+            std::fprintf(f, "{%uu, %.4ff, %.4ff, %u},\n", r.seed, r.uScale, r.hScale, unsigned(r.flags));
+        }
+        std::fclose(f);
+    }
+    if (o.report) {
+        FILE* f = std::fopen(o.report, "wb");
+        if (f) {
+            std::fprintf(f, "| level | kind | u | h | greedy T | novice | accepted |\n|---|---|---|---|---|---|---|\n");
+            for (int n = from; n <= to; ++n) {
+                const BakeOut& b = outs[size_t(n - from)];
+                std::fprintf(f, "| %d | %s | %.3f | %.3f | %.2f | %.2f | %s |\n", n, kindName(levelKindOfLocal(localOfLevel(n))), b.row.uScale,
+                             b.row.hScale, b.greedyT, b.novice, b.row.flags ? "yes" : "no");
+            }
+            std::fclose(f);
+        }
+    }
+    return accepted == to - from + 1 ? 0 : 1;
 }
 
-// --sim recipes (VARIETY_PLAN V4 task 3): every recipe on twenty seeds; greedy plays each for 20 s with no enemy and a
-// spire that cannot fall, and the column (1.25 m wide) where its launcher spent the most time is that seed's best line.
-// A recipe passes when no column is the best line on more than half of its seeds. Also the numbers on the lane (gates,
-// walls, geodes: VARIETY_PLAN V4 notes, readable at seven or eight) and the lane's length.
-int cmdRecipes() {
-    static World w;
-    std::printf("| Recipe | Idea | Seeds | Busiest best-line column | Numbers on the lane, mean (max) | Length, mean | Verdict |\n");
-    std::printf("|---|---|---|---|---|---|---|\n");
-    int failed = 0;
-    for (int rc = 0; rc < recipeCount(); ++rc) {
-        int bins[8] = {}, numbersMax = 0;
-        float numbers = 0, len = 0;
-        const int seeds = 20;
-        for (int s = 0; s < seeds; ++s) {
-            const int index = maxv(6, kRecipes[rc].from) + (s * 11) % 200;
-            LevelDef def = generateWith(index, hash64(u64(s) * 31u + u64(rc) * 1009u) & 0xFFFFFFFFull, rc);
-            sizeGeodes(def);
-            def.spireHealth = 1000000;
-            int nums = def.gateCount + def.barrierCount;
-            for (int g = 0; g < def.geodeCount; ++g) nums += def.geodes[g].twist ? 0 : 1;
-            numbers += float(nums);
-            numbersMax = maxv(numbersMax, nums);
-            len += def.len;
-            w.init(def, 1);
-            w.enemyOff = true;
-            w.unbreakableSpire = true;
-            Bot bot;
-            bot.init(BotKind::Greedy, 1);
-            int at[8] = {};
-            for (int t = 0; t < 60 * 20; ++t) {
-                w.tick(bot.think(w));
-                if (t >= 60 * 5) ++at[clampv(int((w.launcherX + kHW) / 1.25f), 0, 7)];
-            }
-            int best = 0;
-            for (int k = 1; k < 8; ++k)
-                if (at[k] > at[best]) best = k;
-            ++bins[best];
-        }
-        int top = 0;
-        for (int k = 1; k < 8; ++k)
-            if (bins[k] > bins[top]) top = k;
-        const bool ok = bins[top] * 2 <= seeds;
-        failed += ok ? 0 : 1;
-        std::printf("| %s | %s | %d | %d of %d (x %.1f..%.1f) | %.1f (%d) | %.0f m | %s |\n", kRecipes[rc].name, kRecipes[rc].idea, seeds,
-                    bins[top], seeds, double(-kHW + 1.25f * float(top)), double(-kHW + 1.25f * float(top + 1)), double(numbers / float(seeds)),
-                    numbersMax, double(len / float(seeds)), ok ? "pass" : "the same line too often");
-    }
-    std::printf("\nrecipes: %d of %d pass\n", recipeCount() - failed, recipeCount());
-    return failed ? 1 : 0;
+// ---- the worth test (GD 12.6) -------------------------------------------------------------------------------------
+float gainOf(int u, int level, World& w) {
+    const LevelDef d = makeLevel(level);
+    RunOptions base;
+    base.policy = kBotPodless;
+    base.noUpgrades = true;
+    base.maxSeconds = 3.0f * d.targetT;
+    const RunResult b = runLevel(d, base, &w);
+    RunOptions with = base;
+    const u8 give[1] = {u8(u)};
+    with.give = give;
+    with.giveCount = 1;
+    with.giveAt = 0.15f * d.targetT;
+    const RunResult g = runLevel(d, with, &w);
+    const float tb = b.won ? b.seconds : 3.0f * d.targetT * 1.3f;
+    const float tg = g.won ? g.seconds : 3.0f * d.targetT * 1.3f;
+    return (tb - tg) / tb + 0.03f * float(g.core - b.core);
 }
 
-// --sim decisions: greedy on one level, a line a second: where it aims, the geodes it sees (place, health, boon) and
-// the best line's score without and with the boons' worth (VARIETY_PLAN V1 task 3: are its choices sane?).
-int cmdDecisions(const Opt& o) {
-    const LevelDef def = levelFor(o.level);
-    static World w;
-    Bot bot;
-    w.init(def, o.seed);
-    w.enemyOff = o.noEnemy;  // the bake's Pa run
-    w.unbreakableSpire = o.noEnemy || o.unbreakable;  // its enemy runs
-    bot.init(BotKind::Greedy, o.seed);
-    std::printf("level %d: T %.0f s, spire %d, R %.0f, %d geodes\n", def.index, double(def.targetT), def.spireHealth, double(def.ref), def.geodeCount);
-    for (int g = 0; g < def.gateCount; ++g)
-        std::printf("  gate %d: %s%d at x %.1f (half-width %.1f%s), z %.1f\n", g, def.gates[g].kind == kGateMul ? "x" : "/", def.gates[g].k,
-                    double(def.gates[g].cx), double(def.gates[g].hw),
-                    def.gates[g].slides == kGateHop ? ", hops" : def.gates[g].slides ? ", slides" : def.gates[g].breath > 0 ? ", breathes" : "",
-                    double(def.gates[g].z));
-    for (int b = 0; b < def.barrierCount; ++b)
-        std::printf("  wall %d: x %.1f..%.1f, z %.1f, health %d\n", b, double(def.barriers[b].x0), double(def.barriers[b].x1),
-                    double(def.barriers[b].z), def.barriers[b].health);
-    for (int g = 0; g < def.geodeCount; ++g)
-        std::printf("  geode %d: %s at x %.1f from %.1f s, %.1f m/s, health %d, plate %d\n", g, boonName(def.geodes[g].boon),
-                    double(def.geodes[g].x), double(def.geodes[g].t), double(def.geodes[g].speed), def.geodes[g].hp, def.geodes[g].shield);
-    const int ticks = int((o.seconds > 0 ? o.seconds : 2.0f * def.targetT) * 60.0f);
-    for (int t = 0; t < ticks && w.result == Result::None; ++t) {
-        const Input in = bot.think(w);
-        if (t % 60 == 0) {
-            float plain = -1, plainX = 0, rich = -1, richX = 0;
-            for (int c = 0; c <= 20; ++c) {
-                const float x = w.aimMin() + (w.aimMax() - w.aimMin()) * float(c) / 20.0f;
-                const float s = bot.score(w, x);
-                if (s > plain) plain = s, plainX = x;
+int cmdWorth(const Opt& o) {
+    const int first = o.upgrade ? o.upgrade : 1, last = o.upgrade ? o.upgrade : kUCount - 1;
+    std::vector<float> mean(size_t(kUCount), 0.0f);
+    std::atomic<int> next{first};
+    std::mutex mu;
+    // the reference set: Siege levels from the upgrade's world on, spread over the campaign
+    auto refLevels = [](int u, int* out) {
+        int n = 0;
+        const int w0 = kUpgrades[u].world - 1;
+        for (int lv = w0 * kLevelsPerWorld + 40; lv <= kCampaignLevels && n < 12; lv += 47)
+            if (levelKindOfLocal(localOfLevel(lv)) == kSiege) out[n++] = lv;
+        return n;
+    };
+    auto worker = [&]() {
+        World w;
+        for (;;) {
+            const int u = next++;
+            if (u > last) return;
+            int lv[16];
+            const int n = refLevels(u, lv);
+            float sum = 0, sumS = 0;
+            for (int k = 0; k < n; ++k) {
+                sum += gainOf(u, lv[k], w);
+                sumS += gainOf(kUSentry, lv[k], w);
             }
-            for (int c = 0; c <= 20; ++c) {
-                const float x = w.aimMin() + (w.aimMax() - w.aimMin()) * float(c) / 20.0f;
-                const float s = bot.score(w, x, true, plain / 8.0f);
-                if (s > rich) rich = s, richX = x;
-            }
-            std::printf("%5.1f s  aim %5.2f  lanterns %d q %d b %d core %2d spire %6d | plain best x %5.2f (%.0f) | with worth x %5.2f (%.0f) |",
-                        double(w.time()), double(w.launcherX), w.lanterns, w.quicken, w.bright, w.core, w.spire, double(plainX),
-                        double(plain), double(richX), double(rich));
-            for (int g = 0; g < def.geodeCount; ++g)
-                if (w.geodeState[g] == kGeodeAlive)
-                    std::printf(" %s(%.1f,%.1f) %d/%d [%.0f/%.0f]", boonName(def.geodes[g].boon), double(w.geodeX[g]), double(w.geodeZ[g]),
-                                w.geodeHp[g], w.geodeShield[g], double(bot.score(w, w.geodeX[g])),
-                                double(bot.score(w, w.geodeX[g], true, plain / 8.0f)));
-            std::printf("\n");
+            std::lock_guard<std::mutex> lock(mu);
+            mean[size_t(u)] = n ? sum / float(n) : 0;
+            const float ratio = sumS != 0 ? sum / sumS : 0;
+            std::printf("[worth] %2d %-16s gain %.3f sentry %.3f ratio %.2f %s\n", u, kUpgrades[u].name, n ? sum / float(n) : 0,
+                        n ? sumS / float(n) : 0, ratio, ratio >= 0.7f && ratio <= 2.0f ? "PASS" : "FAIL");
+            std::fflush(stdout);
         }
-        w.tick(in);
-        for (int e = 0; e < w.eventCount; ++e) {
-            const Event& ev = w.events[e];
-            if (ev.type == kEvGeodeOpen) std::printf("%5.1f s  OPENED %s\n", double(w.time()), boonName(ev.b));
-            if (ev.type == kEvGeodeLost) std::printf("%5.1f s  lost geode %d (%s)\n", double(w.time()), ev.a, ev.b ? "dissolved" : "slipped past");
-        }
-    }
-    std::printf("result %s at %.1f s, core %d, opened %d of %d, spent %lld\n", w.result == Result::Win ? "win" : w.result == Result::Lose ? "lose" : "none",
-                double(w.time()), w.core, w.geodesOpened, w.geodesShown, (long long)w.spent);
+    };
+    std::vector<std::thread> th;
+    for (int j = 0; j < maxv(1, o.jobs); ++j) th.emplace_back(worker);
+    for (auto& t : th) t.join();
     return 0;
 }
 
-int cmdFlood(const Opt& o) {
-    // The bench rig's simulation alone: tick time with both crowds at the caps.
-    static World w;
-    initBenchWorld(w);
-    const int ticks = int((o.seconds > 0 ? o.seconds : 30.0f) * 60.0f);
-    static float times[60 * 600];
-    int n = 0;
-    for (int t = 0; t < ticks; ++t) {
-        Input in;
-        in.launcherTargetX = 3.6f * easedWave(w.time() / 5.0f);
-        in.firing = true;
-        const double t0 = nowSeconds();
-        w.tick(in);
-        const double t1 = nowSeconds();
-        if (t >= 600 && n < 60 * 600) times[n++] = float((t1 - t0) * 1e6);
+int cmdEndless(const Opt& o) {
+    World w;
+    int reached20 = 0;
+    for (int s = 0; s < o.seeds; ++s) {
+        int stage = 1;
+        u8 held[kUCount] = {};
+        for (; stage <= 80; ++stage) {
+            LevelDef d = makeStage(o.seed * 1000 + u64(s), stage, kWorlds - 1);
+            w.init(d, u64(s));
+            w.rankMax = 5;
+            for (int u = 1; u < kUCount; ++u)
+                for (int r = 0; r < held[u]; ++r) w.grant(u);
+            Bot bot;
+            bot.reset(o.bot, u64(s * 77 + stage));
+            const int maxT = int(3.5f * d.targetT * 60.0f);
+            while (w.result == Result::None && w.tickCount < maxT) w.tick(bot.act(w));
+            if (w.result != Result::Win) break;
+            // the draft: three offers
+            u8 offers[3];
+            Rng r(u64(s) * 31 + u64(stage), 5);
+            for (int k = 0; k < 3; ++k) offers[k] = u8(1 + r.next() % u32(kUCount - 1));
+            const int pick = bot.draft(w, offers, 3, nullptr, 0);
+            for (int u = 1; u < kUCount; ++u) held[u] = w.ranks[u];
+            held[offers[pick]] = u8(minv(5, held[offers[pick]] + 1));
+        }
+        reached20 += stage > 20 ? 1 : 0;
+        std::printf("[endless] seed %d reached stage %d\n", s, stage);
     }
-
-    std::printf("flood: %d wisps, %d glooms; tick us p50 %.0f p95 %.0f max %.0f\n", w.w.n, w.g.n, double(percentile(times, n, 0.5f)),
-                double(percentile(times, n, 0.95f)), double(percentile(times, n, 1.0f)));
+    std::printf("[endless] stage 20+ in %d of %d\n", reached20, o.seeds);
     return 0;
 }
 
@@ -308,27 +353,99 @@ int main(int argc, char** argv) {
     Opt o;
     if (!parse(argc, argv, o)) {
         std::fprintf(stderr,
-                     "usage: glowtide2_headless --sim run|determinism|table|soak|accept|flood|flux|variety [--level N | --from A --to B]"
-                     " [--bot B] [--seeds K] [--seconds S] [--pairs] [--set name=value]\n"
-                     "       glowtide2_headless --bake-levels --from A --to B [--jobs 4] [--keep-to N] --out file.h --report file.md\n"
-                     "       glowtide2_headless --render-audio ladder|flood|ui|win|lose|music|timbres --out x.wav [--seconds S]\n");
+                     "usage: glowtide2_headless --sim run|range|describe|determinism|soak|bake|worth|endless [--level N] [--from A --to B]\n"
+                     "       [--bot greedy|novice|podless|drafter] [--seeds K] [--jobs J] [--upgrade U] [--out file] [--report file]\n"
+                     "       glowtide2_headless --render-audio <scene> --out x.wav\n");
         return 2;
     }
-    if (!std::strcmp(o.cmd, "run")) return cmdRun(o);
-    if (!std::strcmp(o.cmd, "determinism")) return cmdDeterminism(o);
-    if (!std::strcmp(o.cmd, "flood")) return cmdFlood(o);
-    if (!std::strcmp(o.cmd, "decisions")) return cmdDecisions(o);
-    if (!std::strcmp(o.cmd, "recipes")) return cmdRecipes();
-    if (!std::strcmp(o.cmd, "table")) return bakeTable(o.from, o.to, o.bots, o.seeds);
-    if (!std::strcmp(o.cmd, "soak")) return soak(o.from, o.to, o.bots);
-    if (!std::strcmp(o.cmd, "accept")) return acceptIntro(o.from, o.to);
-    if (!std::strcmp(o.cmd, "flux")) return fluxFindings();
-    if (!std::strcmp(o.cmd, "variety")) return varietyReport(o.from, o.to, o.pairs);
-    if (!std::strcmp(o.cmd, "layouts")) return layoutsReport(o.from, o.to);
-    if (!std::strcmp(o.cmd, "forecast")) return o.levelSet ? forecastReport(o.level, maxv(1, o.seeds)) : forecastRecipes(maxv(1, o.seeds));
-    if (!std::strcmp(o.cmd, "balance")) return balanceReport(maxv(1, o.from), o.to);
-    if (!std::strcmp(o.cmd, "bake")) return bakeLevels(o.from, o.to, o.jobs, o.keepTo, o.out, o.report, o.repairSeeds, o.repairOnly, o.repairFrom);
-    if (!std::strcmp(o.cmd, "audio")) return renderAudio(o.scene, o.out, o.seconds, o.levelSet ? o.level : 25, o.world, o.boss);
-    std::fprintf(stderr, "unknown command %s\n", o.cmd);
+    if (!std::strcmp(o.cmd, "audio")) return 2;  // the offline audio renders come back with the sound layer (P4)
+    if (!std::strcmp(o.cmd, "describe")) {
+        for (int n = o.from; n <= o.to; ++n) describe(makeLevel(n));
+        return 0;
+    }
+    if (!std::strcmp(o.cmd, "run") || !std::strcmp(o.cmd, "range")) {
+        World w;
+        int wins = 0, runs = 0;
+        const double t0 = nowSeconds();
+        for (int n = o.from; n <= o.to; ++n) {
+            const LevelDef d = makeLevel(n);
+            for (int s = 0; s < o.seeds; ++s) {
+                RunOptions ro;
+                ro.policy = o.bot;
+                ro.noise = u64(s);
+                ro.enemyScale = o.scale;
+                const RunResult r = runLevel(d, ro, &w);
+                printRun(d, r, o.bot);
+                wins += r.won ? 1 : 0;
+                ++runs;
+            }
+        }
+        std::printf("[run] %d of %d won (%.1f s)\n", wins, runs, nowSeconds() - t0);
+        return 0;
+    }
+    if (!std::strcmp(o.cmd, "trace")) {
+        // A second a line: what the bot does and what the lane holds (tuning a level).
+        const LevelDef d = makeLevel(o.level);
+        describe(d);
+        World w;
+        w.init(d, o.seed);
+        w.enemyScale = o.scale;
+        Bot bot;
+        bot.reset(o.bot, d.seed);
+        while (w.result == Result::None && w.tickCount < int(3.5f * d.targetT * 60.0f)) {
+            const Input in = bot.act(w);
+            w.tick(in);
+            if (w.tickCount % 60 == 0) {
+                int low = 0;
+                for (int i = 0; i < w.e.n; ++i) low += w.e.z[i] < 10.0f ? 1 : 0;
+                std::printf("t %5.1f aim %5.2f tide %8lld shots %4d enemies %4d (low %3d) lowest %5.1f core %2d hp %lld/%lld deliv %lld canc %lld\n",
+                            w.time(), in.aimX, (long long)w.tide, w.s.n, w.e.n, low, w.lowestEnemyZ, w.core, (long long)w.m.hp,
+                            (long long)w.m.hpMax, (long long)w.delivered, (long long)w.cancelled);
+                w.lowestEnemyZ = 1e9f;
+            }
+        }
+        std::printf("result %s at %.1f s\n", w.result == Result::Win ? "WIN" : "LOSE", w.time());
+        return 0;
+    }
+    if (!std::strcmp(o.cmd, "determinism")) {
+        // The same level twice gives the same world; the hashes print for the device and browser checks.
+        static const int kHash[] = {1, 3, 7, 10, 25, 60, 77, 130, 245, 300, 333, 420, 488, 555, 600};
+        int bad = 0;
+        World a, b;
+        for (int n : kHash) {
+            const LevelDef d = makeLevel(n);
+            a.init(d);
+            b.init(d);
+            Bot ba, bb;
+            ba.reset(kBotGreedy, 9);
+            bb.reset(kBotGreedy, 9);
+            for (int t = 0; t < 1800 && a.result == Result::None; ++t) {
+                a.tick(ba.act(a));
+                b.tick(bb.act(b));
+            }
+            const bool same = a.hash() == b.hash();
+            bad += same ? 0 : 1;
+            std::printf("[hash] level %3d %016llx %s\n", n, (unsigned long long)a.hash(), same ? "ok" : "DIFFERS");
+        }
+        return bad ? 1 : 0;
+    }
+    if (!std::strcmp(o.cmd, "soak")) {
+        World w;
+        const double t0 = nowSeconds();
+        int n = 0;
+        for (int lv = 1; nowSeconds() - t0 < 60.0 * maxv(0.1f, float(o.seeds)); lv = lv % kCampaignLevels + 37) {
+            RunOptions ro;
+            ro.policy = kBotGreedy;
+            const RunResult r = runLevel(makeLevel(lv), ro, &w);
+            ++n;
+            if (r.peakShots > 3072 || r.peakEnemies > 1280) return 1;
+        }
+        std::printf("[soak] %d levels, no fault\n", n);
+        return 0;
+    }
+    if (!std::strcmp(o.cmd, "bake")) return cmdBake(o);
+    if (!std::strcmp(o.cmd, "worth")) return cmdWorth(o);
+    if (!std::strcmp(o.cmd, "endless")) return cmdEndless(o);
+    std::fprintf(stderr, "unknown --sim %s\n", o.cmd);
     return 2;
 }
