@@ -27,7 +27,8 @@ webapp". **Opus does all**: code, art and sound, no subagents, no Fable.
 | The browser build -> `build\web\site\` (Emscripten from `D:\Stuff\DevFolder\emsdk`, read only) | `scripts\build-web.ps1` |
 | Publish the browser build to GitHub Pages (https://rockenrooster.github.io/glowtide2/) | `scripts\publish-pages.ps1 [-Build]` |
 | App icon layers and the web icons | `python -I -B tools\make_icon.py` |
-| Release APK on GitHub: every push to `main` publishes `build-<commit count>` | `gh run watch -R rockenrooster/glowtide2`; `gh release download -R rockenrooster/glowtide2 -p glowtide2.apk` |
+| Release APK on GitHub: every push to `main` publishes `build-<commit count>`, signed with the release key from build 20 (the in-app updater installs each over the last) | `gh run watch -R rockenrooster/glowtide2`; `gh release download -R rockenrooster/glowtide2 -p glowtide2.apk` |
+| The release key: made 2026-11-28 with `-Generate` (`keys\glowtide2-release.keystore` + `.password.txt`, gitignored; never print, copy or commit them; the owner backs them up); `-SecretsOnly` puts it on GitHub again | `scripts\release-key.ps1 [-Generate] [-SecretsOnly] [-NoBuild]` |
 
 App arguments (desktop argv; Android's `args` intent extra on debuggable builds): `--level N`, `--stage N` (an ENDLESS run
 from stage N), `--tier 0|1|2`, `--bot greedy|novice|podless|drafter`, `--picture name`, `--screenshot x.png`, `--frames N`,

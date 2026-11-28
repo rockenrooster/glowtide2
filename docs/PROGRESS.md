@@ -130,8 +130,15 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   FANFIRE (pays on wide gates); highest: TUNGSTEN, COMET, RAILGUN, LIGHTHOUSE, LIGHT KNIGHTS, RALLY. Name any that
   feels useless or a must-pick.
 - Devices: checked on the PC's Android emulator (your call, 2026-11-28: an emulator instead of the 12R); see "Checks
-  run". The release build is debug-signed per run until a release key exists (`scripts\release-key.ps1`, the owner's to
-  run: it asks for a password).
+  run".
+- **The release key** (2026-11-28, your call: "do the signing key automatically for me", the way LIGHTWELL and SQUADRANT
+  do): made by `scripts\release-key.ps1 -Generate` (a random password, never printed). It lives in `keys\` on this PC,
+  gitignored: `glowtide2-release.keystore` and `glowtide2-release.password.txt`. **Back both up somewhere safe**: a
+  build signed with any other key can never update an installed copy. Its certificate's SHA-256:
+  `500a413e49bf31a4d95907e9fd6050a6f5201018a41c9109e6440e111e9604eb`. GitHub's release builds sign with it from build 20
+  on (the repository's four `G2_*` secrets), so the in-app updater installs each new build over the last, progress
+  kept. Builds 1-19 were signed with a key made for each run: a phone holding one must uninstall it once (its progress
+  goes with it) and install a signed build.
 - No local web server was started (your ban): the browser build was not tried on the PC.
 
 ## The bake

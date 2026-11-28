@@ -1,15 +1,20 @@
 # The release key (docs/RELEASE_PIPELINE.md). Creates it in the project's keys\ (gitignored: never committed), gives it to
-# the GitHub release workflow as its four secrets, and starts a release build. The owner runs it at this PC: keytool asks
-# for a new password (twice) and this script once more; nothing writes the password down or passes it on a command line.
-# Back the keystore and its password up: a build signed with another key cannot update an installed copy.
-#   scripts\release-key.ps1 [-Keystore <path>] [-SecretsOnly] [-NoBuild]
+# the GitHub release workflow as its four secrets, and starts a release build. Without -Generate the owner runs it at this
+# PC: keytool asks for a new password (twice) and this script once more; nothing writes the password down or passes it on a
+# command line. Back the keystore and its password up: a build signed with another key cannot update an installed copy.
+#   scripts\release-key.ps1 [-Keystore <path>] [-SecretsOnly] [-NoBuild] [-Generate]
+# -Generate (LIGHTWELL's and SQUADRANT's way, the owner's since 2026-11-28): no prompts. A random 32-character password is
+# made here, never printed, and kept beside the keystore in keys\glowtide2-release.password.txt (gitignored) for the owner
+# to back up with it; -SecretsOnly reads it back from there.
 param(
     [string]$Keystore = (Join-Path (Split-Path $PSScriptRoot) 'keys\glowtide2-release.keystore'),
     [string]$Alias = 'glowtide2',
     [string]$Repo = 'rockenrooster/glowtide2',
     [switch]$SecretsOnly,  # the keystore exists: only set the secrets again
-    [switch]$NoBuild       # set the secrets without starting a build
+    [switch]$NoBuild,      # set the secrets without starting a build
+    [switch]$Generate      # make the password at random (no prompts)
 )
+$PasswordFile = [IO.Path]::ChangeExtension($Keystore, '.password.txt')
 . "$PSScriptRoot\env.ps1"
 $keytool = Join-Path $G2_JDK 'bin\keytool.exe'
 $gh = (Get-Command gh -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
@@ -30,16 +35,30 @@ function Set-GhSecret([string]$Name, [string]$Value) {
 if (-not $SecretsOnly) {
     if (Test-Path $Keystore) { throw "$Keystore exists and may be the key in use: keep it (-SecretsOnly uploads it again)" }
     New-Item -ItemType Directory -Force (Split-Path $Keystore) | Out-Null
-    Write-Host "[key] creating $Keystore (keytool asks for a new password, twice)"
-    & $keytool -genkeypair -keystore $Keystore -storetype PKCS12 -alias $Alias -keyalg RSA -keysize 4096 -validity 10000 -dname 'CN=GLOWTIDE2'
+    if ($Generate) {
+        if (Test-Path $PasswordFile) { throw "$PasswordFile exists: keep it" }
+        $bytes = [Security.Cryptography.RandomNumberGenerator]::GetBytes(24)
+        [IO.File]::WriteAllText($PasswordFile, [Convert]::ToBase64String($bytes))
+        Write-Host "[key] creating $Keystore with a random password (in $PasswordFile, not printed)"
+        & $keytool -genkeypair -keystore $Keystore -storetype PKCS12 -alias $Alias -keyalg RSA -keysize 4096 -validity 10000 `
+            -dname 'CN=GLOWTIDE2' -storepass:file $PasswordFile
+    } else {
+        Write-Host "[key] creating $Keystore (keytool asks for a new password, twice)"
+        & $keytool -genkeypair -keystore $Keystore -storetype PKCS12 -alias $Alias -keyalg RSA -keysize 4096 -validity 10000 -dname 'CN=GLOWTIDE2'
+    }
     if ($LASTEXITCODE -ne 0) { throw 'keytool failed' }
 }
 if (-not (Test-Path $Keystore)) { throw "no keystore at $Keystore" }
 
-$secure = Read-Host -AsSecureString "[key] the keystore's password, once more, for GitHub"
-$bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+$bstr = [IntPtr]::Zero
 try {
-    $env:G2_KEY_CHECK = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+    if ($Generate -or ($SecretsOnly -and (Test-Path $PasswordFile))) {
+        $env:G2_KEY_CHECK = [IO.File]::ReadAllText($PasswordFile)
+    } else {
+        $secure = Read-Host -AsSecureString "[key] the keystore's password, once more, for GitHub"
+        $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+        $env:G2_KEY_CHECK = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+    }
     $cert = & $keytool -list -v -keystore $Keystore -storepass:env G2_KEY_CHECK -alias $Alias 2>&1
     if ($LASTEXITCODE -ne 0) { throw "that password does not open $Keystore (or it has no key '$Alias')" }
     Set-GhSecret 'G2_KEYSTORE_BASE64' ([Convert]::ToBase64String([IO.File]::ReadAllBytes($Keystore)))
@@ -48,7 +67,7 @@ try {
     Set-GhSecret 'G2_KEY_ALIAS' $Alias
 } finally {
     Remove-Item Env:G2_KEY_CHECK -ErrorAction SilentlyContinue
-    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+    if ($bstr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
 }
 $sha = ($cert | Select-String -Pattern 'SHA256:\s*(\S+)' | Select-Object -First 1).Matches.Groups[1].Value
 $sha = $sha.Replace(':', '').ToLowerInvariant()  # (as the release notes print it)
