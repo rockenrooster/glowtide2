@@ -933,10 +933,13 @@ bool Game::setupPicture(const char* name) {
         }
         return true;
     }
-    if (!std::strcmp(name, "play") || !std::strcmp(name, "showcase") || !std::strcmp(name, "pause") || !std::strcmp(name, "fall")) {
+    if (!std::strcmp(name, "play") || !std::strcmp(name, "showcase") || !std::strcmp(name, "pause") || !std::strcmp(name, "fall") ||
+        !std::strcmp(name, "card")) {
         enterLevel(lv, false);
-        save_.metEnemy = save_.metUpgrade = save_.metMountain = ~u64(0);
-        save_.metGate = ~0u;
+        if (name[0] != 'c') {  // "card": a fresh save, so the first meetings show their cards
+            save_.metEnemy = save_.metUpgrade = save_.metMountain = ~u64(0);
+            save_.metGate = ~0u;
+        }
         if (!std::strcmp(name, "showcase")) {
             static const u8 kBuild[] = {kUTwinLantern, kUCannon, kUSentry, kUTesla, kURocket, kUGolem, kUKnights, kUDrones};
             for (u8 u : kBuild) world_.grant(u);
