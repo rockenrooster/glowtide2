@@ -99,7 +99,9 @@ void Game::drawPlayHud() {
     hs.tide = w.tide;
     hs.tidePunch = tidePunch_;
     std::snprintf(hs.banner, sizeof hs.banner, "%s", bannerNow_);
+    std::snprintf(hs.bannerSub, sizeof hs.bannerSub, "%s", bannerSubNow_);
     hs.bannerTime = bannerLeft_;
+    hs.bannerLife = bannerLife_;
     hs.bannerColor = bannerColor_;
     for (int t = 0; t < trayCount_ && hs.trayCount < HudState::kTray; ++t) {
         const int u = trayOrder_[t];
@@ -934,7 +936,7 @@ bool Game::setupPicture(const char* name) {
         return true;
     }
     if (!std::strcmp(name, "play") || !std::strcmp(name, "showcase") || !std::strcmp(name, "pause") || !std::strcmp(name, "fall") ||
-        !std::strcmp(name, "card")) {
+        !std::strcmp(name, "card") || !std::strcmp(name, "quickfire")) {
         enterLevel(lv, false);
         if (name[0] != 'c') {  // "card": a fresh save, so the first meetings show their cards
             save_.metEnemy = save_.metUpgrade = save_.metMountain = ~u64(0);
@@ -949,6 +951,14 @@ bool Game::setupPicture(const char* name) {
                 if (kUpgrades[u].family != kFamBlessing) trayOrder_[trayCount_++] = u;
         }
         if (!std::strcmp(name, "fall")) runHeadless(true, 0.05f);
+        if (!std::strcmp(name, "quickfire")) {  // QUICKFIRE II just taken: its banner, its effect line, the stream's tint
+            world_.grant(kUQuickfire);
+            world_.grant(kUQuickfire);
+            world_.eventCount = 0;
+            trayOrder_[0] = kUQuickfire;
+            trayCount_ = 1;
+            pushBanner("+QUICKFIRE II", kGold, upgradeShort(kUQuickfire));
+        }
         bot_.reset(kBotGreedy, 3);
         useBot_ = true;
         startPlaying();

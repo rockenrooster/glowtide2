@@ -49,8 +49,10 @@ void main() {
             }
             oColor = sceneOut(c, 1.0);
         } else {
-            // its own light: a halo hugging the body, brighter at the core's side, and a streak behind it
-            float halo = d > 0.0 ? exp(-d * 3.2) * 0.55 : 0.0;
+            // its own light: a halo hugging the body, brighter at the core's side, and a streak behind it. The halo fades
+            // to nothing before the card's edges (cut off there, each wisp's light was a box: the stream looked low-res).
+            float edge = (1.0 - smoothstep(0.75, 1.38, abs(p.x))) * (1.0 - smoothstep(1.3, 2.12, p.y)) * smoothstep(-vTail, 0.25 - vTail, p.y);
+            float halo = d > 0.0 ? exp(-d * 3.6) * 0.6 * edge : 0.0;
             float streak = 0.0;
             if (p.y < -0.6) {
                 float u = clamp((-0.6 - p.y) / max(0.3, vTail - 0.6), 0.0, 1.0);

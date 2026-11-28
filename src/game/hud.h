@@ -46,7 +46,9 @@ struct HudState {
     long long tide = 0;
     float tidePunch = 0;
     char banner[40] = "";
-    float bannerTime = 0;  // seconds left
+    char bannerSub[40] = "";  // its second line (an upgrade's effect), or empty
+    float bannerTime = 0;     // seconds left
+    float bannerLife = 1.1f;  // of how many
     u32 bannerColor = kGold;
     static constexpr int kTray = 12;
     int trayCount = 0;

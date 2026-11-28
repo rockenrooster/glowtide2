@@ -80,7 +80,8 @@ private:
     int effectiveTier() const;
     void reloadGraphics();
     void meetThings();           // first meetings this tick become cards
-    void pushBanner(const char* text, u32 color = kGold);
+    // sub: an optional second line under it (an upgrade's effect); with one the banner stays 1.8 s, else 1.1 s.
+    void pushBanner(const char* text, u32 color = kGold, const char* sub = nullptr);
     void pushCard(int kind, int id);
     // ---- drawing
     void drawScreens(float dt);
@@ -157,12 +158,12 @@ private:
     bool confirmReset_ = false;
     int firingTicks_ = 0, divPasses_ = 0, mulPasses_ = 0;
     // banners: one at a time for 1.1 s; the others wait their turn
-    char bannerQueue_[4][40] = {};
+    char bannerQueue_[4][40] = {}, bannerQueueSub_[4][40] = {};
     u32 bannerQueueColor_[4] = {};
     int bannerQueued_ = 0;
-    char bannerNow_[40] = "";
+    char bannerNow_[40] = "", bannerSubNow_[40] = "";
     u32 bannerColor_ = kGold;
-    float bannerLeft_ = 0;
+    float bannerLeft_ = 0, bannerLife_ = 1.1f;
     // cards (GD 14.4)
     struct Card {
         u8 kind = 0, id = 0;

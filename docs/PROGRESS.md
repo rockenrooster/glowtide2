@@ -41,6 +41,14 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
 
 ## Fixed on 2026-11-28
 
+- **The wisps' glow looked low-res** (the owner): each wisp's halo was drawn on a card and still bright at its edge, so
+  every wisp's light was a box and a stream of them looked pixelated; the halo now fades out before the card's edges
+  (`shot.frag`). The flood's light map on the lane went from 64x256 to 128x512 texels (near the camera one texel was
+  30-40 px). The wisps are 0.75 times their size (the owner's ask).
+- **Power-ups hard to notice** (the owner, on QUICKFIRE): the banner of a power-up taken now has a second line saying
+  what it does, two or three words ("+QUICKFIRE II" / "FASTER FIRE RATE"; `upgradeShort` in `content.cpp` holds all
+  fifty) and stays 1.8 s; QUICKFIRE turns the stream mint-green (no other effect is that colour), more each rank, with
+  longer streaks. `--picture quickfire` shows both.
 - **The lantern** (the owner: the main turret should "look a lot better but kind of similar to glowtide 1"; it was "just
   a tad too small"): rebuilt on GLOWTIDE's launcher, about 1.6 times the size: a broad dark disc with a brass rim and,
   on its back half, the core's pips as gold gems that go dark as the core is bitten (GLOWTIDE's ring); a low faceted

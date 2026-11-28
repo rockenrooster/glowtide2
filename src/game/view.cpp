@@ -39,7 +39,7 @@ void shotLook(int kind, V3 flood, V3& col, float& size, float& shape) {
         case kUMortar: col = {2.0f, 0.8f, 0.3f}, size = 0.3f, shape = 1; break;
         case kUPlasma: col = {1.6f, 0.6f, 2.6f}, size = 0.7f, shape = 1; break;
         case kUPrism: col = {1.5f, 1.0f, 2.2f}, size = 0.22f, shape = 4; break;
-        default: col = flood * 1.6f, size = 0.26f; break;
+        default: col = flood * 1.6f, size = 0.195f; break;  // a wisp (0.26 until the owner's 0.75x, 2026-11-28)
     }
 }
 
@@ -966,6 +966,14 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
             static const V3 kHeat[5] = {{1.0f, 1.0f, 1.0f}, {1.15f, 1.1f, 1.0f}, {1.25f, 1.25f, 1.35f}, {1.15f, 1.3f, 1.8f}, {0.9f, 1.35f, 2.4f}};
             col = col * kHeat[tier];
         }
+        float streak = 1.0f;
+        if (const int qr = w.rank(kUQuickfire); qr > 0 && w.s.kind[i] == 0) {
+            // QUICKFIRE: the stream runs mint-green (no other effect is that colour) with longer streaks, more each rank
+            const float t = 0.55f + 0.15f * float(minv(qr, 3) - 1);
+            const V3 mint = V3{0.22f, 1.0f, 0.5f} * ((col.x + col.y + col.z) * 0.55f);  // as bright, far greener
+            col = col + (mint - col) * t;
+            streak = 1.0f + 0.35f * float(minv(qr, 3));
+        }
         if (w.rank(kUMomentum)) size *= std::sqrt(w.momentumK(i));  // MOMENTUM: it grows as it flies
         if (w.s.state[i] & kSsStar) col = {2.6f, 2.0f, 0.8f}, shape = 3, size *= 1.4f;
         if (w.s.state[i] & kSsComet) col = {2.6f, 2.4f, 1.6f}, size = 0.9f;
@@ -988,7 +996,8 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         ShotInst& q = shots_[ns++];
         q.pos[0] = x, q.pos[1] = y, q.pos[2] = z, q.pos[3] = size;
         q.col[0] = col.x, q.col[1] = col.y, q.col[2] = col.z, q.col[3] = pop;
-        q.vel[0] = (w.s.x[i] - w.s.xp[i]) * 60.0f, q.vel[1] = float(w.s.seed[i]) / 255.0f, q.vel[2] = (w.s.z[i] - w.s.zp[i]) * 60.0f;
+        q.vel[0] = (w.s.x[i] - w.s.xp[i]) * 60.0f * streak, q.vel[1] = float(w.s.seed[i]) / 255.0f,
+        q.vel[2] = (w.s.z[i] - w.s.zp[i]) * 60.0f * streak;
         q.vel[3] = shape;
     }
     // the mountain's bubble and the pearl guards' bubbles as soft discs of light

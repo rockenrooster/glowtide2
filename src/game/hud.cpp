@@ -267,10 +267,17 @@ void drawHud(UiBatch& ui, const Layout& L, const HudState& s) {
     }
     // The banner: one at a time.
     if (s.bannerTime > 0 && s.banner[0]) {
-        const float a = minv(1.0f, s.bannerTime / 0.25f) * minv(1.0f, (1.1f - s.bannerTime) / 0.12f + 0.2f);
-        const float size = L.px(34) * (1.0f + 0.15f * maxv(0.0f, s.bannerTime - 0.9f) / 0.2f);
-        ui.text(s.banner, L.cx(), float(L.h) * 0.34f, size, rgba(s.bannerColor, u8(255 * clampv(a, 0.0f, 1.0f) * op)),
-                rgba(0x2A1004, u8(255 * clampv(a, 0.0f, 1.0f) * op)), maxv(3.0f, size * 0.1f), Align::Center);
+        const float life = maxv(0.5f, s.bannerLife);
+        const float a = minv(1.0f, s.bannerTime / 0.25f) * minv(1.0f, (life - s.bannerTime) / 0.12f + 0.2f);
+        const float size = L.px(34) * (1.0f + 0.15f * maxv(0.0f, s.bannerTime - (life - 0.2f)) / 0.2f);
+        const u8 al = u8(255 * clampv(a, 0.0f, 1.0f) * op);
+        const float y = float(L.h) * 0.34f;
+        ui.text(s.banner, L.cx(), y, size, rgba(s.bannerColor, al), rgba(0x2A1004, al), maxv(3.0f, size * 0.1f), Align::Center);
+        if (s.bannerSub[0]) {  // what it does, under it
+            const float sub = L.px(22);
+            ui.text(s.bannerSub, L.cx(), y + size * 0.62f + sub * 0.7f, sub, rgba(0xFFF4DC, al), rgba(0x2A1004, al), maxv(2.0f, sub * 0.12f),
+                    Align::Center);
+        }
     }
 }
 

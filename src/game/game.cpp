@@ -222,6 +222,7 @@ void Game::loadDef(const LevelDef& d, u64 noise) {
     firingTicks_ = divPasses_ = mulPasses_ = 0;
     bannerQueued_ = 0;
     bannerNow_[0] = 0;
+    bannerSubNow_[0] = 0;
     bannerLeft_ = 0;
     cardCount_ = 0;
     cardSlow_ = 0;
@@ -567,15 +568,18 @@ void Game::takeDraft(int i) {
 }
 
 // ---- banners, cards, hints -------------------------------------------------------------------------------------
-void Game::pushBanner(const char* text, u32 color) {
-    char safe[40];
+void Game::pushBanner(const char* text, u32 color, const char* sub) {
+    char safe[40], safeSub[40] = "";
     fontSafe(text, safe, sizeof safe);
+    if (sub && sub[0]) fontSafe(sub, safeSub, sizeof safeSub);
     if (bannerLeft_ <= 0 && bannerQueued_ == 0) {
         std::snprintf(bannerNow_, sizeof bannerNow_, "%s", safe);
+        std::snprintf(bannerSubNow_, sizeof bannerSubNow_, "%s", safeSub);
         bannerColor_ = color;
-        bannerLeft_ = 1.1f;
+        bannerLife_ = bannerLeft_ = safeSub[0] ? 1.8f : 1.1f;
     } else if (bannerQueued_ < 4) {
         std::snprintf(bannerQueue_[bannerQueued_], sizeof bannerQueue_[0], "%s", safe);
+        std::snprintf(bannerQueueSub_[bannerQueued_], sizeof bannerQueueSub_[0], "%s", safeSub);
         bannerQueueColor_[bannerQueued_++] = color;
     }
 }
@@ -846,10 +850,10 @@ void Game::tick() {
                 trayPunch_[u] = 1;
                 static const char* const roman[6] = {"", "", " II", " III", " IV", " V"};
                 std::snprintf(b, sizeof b, "+%s%s", kUpgrades[u].name, roman[clampv(ev.b, 0, 5)]);
-                pushBanner(b);
+                pushBanner(b, kGold, upgradeShort(u));
                 break;
             }
-            case kEvBlessing: pushBanner(kUpgrades[clampv(ev.a, 1, kUCount - 1)].name); break;
+            case kEvBlessing: pushBanner(kUpgrades[clampv(ev.a, 1, kUCount - 1)].name, kGold, upgradeShort(clampv(ev.a, 1, kUCount - 1))); break;
             case kEvWave:
                 if (ev.v >= 6 || (kEnemies[clampv(ev.b, 0, kEKindsTotal - 1)].traits & kTBig)) {
                     std::snprintf(b, sizeof b, "WAVE %d", ev.a + 1);
@@ -892,13 +896,15 @@ void Game::update(float dt, float alpha) {
     bannerLeft_ -= dt;
     if (bannerLeft_ <= 0 && bannerQueued_ > 0) {
         std::snprintf(bannerNow_, sizeof bannerNow_, "%s", bannerQueue_[0]);
+        std::snprintf(bannerSubNow_, sizeof bannerSubNow_, "%s", bannerQueueSub_[0]);
         bannerColor_ = bannerQueueColor_[0];
         for (int i = 1; i < bannerQueued_; ++i) {
             std::snprintf(bannerQueue_[i - 1], sizeof bannerQueue_[0], "%s", bannerQueue_[i]);
+            std::snprintf(bannerQueueSub_[i - 1], sizeof bannerQueueSub_[0], "%s", bannerQueueSub_[i]);
             bannerQueueColor_[i - 1] = bannerQueueColor_[i];
         }
         --bannerQueued_;
-        bannerLeft_ = 1.1f;
+        bannerLife_ = bannerLeft_ = bannerSubNow_[0] ? 1.8f : 1.1f;
     }
     // Cards: one at a time, 2.6 s each; the first 1.2 s at 30% speed.
     if (cardCount_ > 0 && (screen_ == Screen::Play || screen_ == Screen::Home)) {

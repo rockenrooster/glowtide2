@@ -257,4 +257,61 @@ int localOfLevel(int level) {
     return (k + kLevelsPerWorld) % kLevelsPerWorld + 1;
 }
 
+const char* upgradeShort(int u) {
+    static const char* const kShort[kUCount] = {
+        "",                      // WISP
+        "+1 LANTERN",            // TWIN LANTERN
+        "FASTER FIRE RATE",      // QUICKFIRE
+        "TURRET BUILT",          // SENTRY TURRET
+        "CANNON MOUNTED",        // CANNON
+        "CORE HEALED",           // WARD
+        "HEAVIER SHOTS",         // RADIANT
+        "BURNING HITS",          // EMBER
+        "ARMOUR-PIERCING DARTS", // TUNGSTEN
+        "MINES LAID",            // MINEFIELD
+        "COMET STRIKE",          // COMET
+        "FREEZING SHARDS",       // FROST LANCE
+        "BIGGER MULTIPLIERS",    // KINDLE
+        "THORN WALL",            // SPIKE BARRICADE
+        "SPREAD SHOT",           // FANFIRE
+        "PELLET BURSTS",         // SCATTERGUN
+        "ACID GLOBS",            // ACID SPITTER
+        "WEAKER DIVIDES",        // PURIFY
+        "SHOTS BURST",           // SHRAPNEL
+        "RETURNING DISCS",       // GLAIVE
+        "METEOR SHOWER",         // METEOR CALL
+        "CHAIN LIGHTNING",       // ARC CASTER
+        "ZAPS NEAR ENEMIES",     // TESLA COIL
+        "HOMING ROCKETS",        // ROCKET POD
+        "ANTI-AIR TOWER",        // FLAK TOWER
+        "AIR SUPPORT",           // AIRSTRIKE
+        "BOUNCING BLADES",       // SAWBLADE
+        "BOUNCING SHOTS",        // RICOCHET
+        "PUSHBACK WAVE",         // TIDAL SURGE
+        "GOLEM GUARD",           // GUARDIAN GOLEM
+        "WIDER GATES",           // WIDEN
+        "RAIL BEAM",             // RAILGUN
+        "SWEEPING BEAM",         // LIGHTHOUSE
+        "STAR SHOTS",            // LUCKY STAR
+        "GOLDEN GATE",           // GOLDEN TOUCH
+        "PIERCING SHOTS",        // PHASING
+        "LOBBED SHELLS",         // MORTAR
+        "KNIGHTS CHARGE",        // LIGHT KNIGHTS
+        "GUARD DRONES",          // DRONE WING
+        "GATE COMBOS",           // CHAINLINK
+        "TRIPLE-FIRE BURSTS",    // OVERDRIVE
+        "PULLING ORBS",          // PLASMA ORB
+        "BLACK HOLE",            // SINGULARITY
+        "SLOW TIME",             // TIME WARP
+        "MELTING LASER",         // LASER SENTINEL
+        "GROWING SHOTS",         // MOMENTUM
+        "FIREBIRD",              // PHOENIX
+        "EXPLODING KILLS",       // BLAST CORE
+        "SPARKING HITS",         // STATIC
+        "SPLITTING CRYSTAL",     // PRISM SPIRE
+        "TOWERS FIRE DOUBLE",    // RALLY
+    };
+    return kShort[u < 0 || u >= kUCount ? 0 : u];
+}
+
 }  // namespace g2::sim

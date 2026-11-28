@@ -11,7 +11,7 @@ namespace g2 {
 
 namespace {
 
-constexpr int kLightW = 64, kLightH = 256;
+constexpr int kLightW = 128, kLightH = 512;  // the flood's light on the lane (64x256 showed its texels near the camera)
 
 GLuint makeBuffer(GLenum target, GLsizeiptr size, const void* data, GLenum usage) {
     GLuint b = 0;

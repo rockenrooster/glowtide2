@@ -62,6 +62,9 @@ struct UpgradeDef {
 };
 
 extern const UpgradeDef kUpgrades[kUCount];
+// What an upgrade does, in two or three words, under its name when it is taken (the owner, 2026-11-28: "a one line or a
+// two-word description of the power up").
+const char* upgradeShort(int u);
 
 // ---- Enemies (CT 3) ----------------------------------------------------------------------------------------------
 
