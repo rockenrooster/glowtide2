@@ -94,6 +94,22 @@ Input Bot::act(const World& w) {
             score -= float(minv(6.0, std::log2(1.0 + secs)));
         }
         for (int k = 0; k < nt; ++k) score += danger * threatW[k] * maxv(0.0f, 1.0f - std::fabs(x - threatX[k]) / 1.6f);
+        // lava, trails and spore clouds eat the stream, and a strike about to land makes one: keep the line out of them
+        for (int p = 0; p < kMaxPools; ++p) {
+            const Pool& P = w.pools[p];
+            if (!P.alive || (P.kind != kPoolLava && P.kind != kPoolTrail && P.kind != kPoolSpore)) continue;
+            if (std::fabs(x - P.x) < P.r + 0.35f) score -= P.z < 16.0f ? 4.0f : 2.5f;
+        }
+        for (int k = 0; k < kMaxStrikes; ++k) {
+            const Strike& S = w.strikes[k];
+            if (S.alive && S.kind == kStLava && std::fabs(x - S.x) < S.r + 0.35f) score -= 2.0f;
+        }
+        // the mountain's own rules for where a stream can land: lava paths (two lanes through the fire), a mirror's face
+        for (int k = 0; k < w.m.moveCount; ++k) {
+            const ActiveMove& A = w.m.moves[k];
+            if (A.def.type == kMvLavaPaths) score += std::fabs(std::fabs(x) - 2.0f) < A.def.p[0] * 0.4f ? 3.0f : -3.0f;
+            else if (A.def.type == kMvMirror) score += std::fabs(x - w.m.driftX) > 1.8f ? 1.5f : -1.5f;
+        }
         // saboteurs at gates; carriers
         for (int i = 0; i < w.e.n; ++i) {
             if (w.e.hp[i] <= 0) continue;

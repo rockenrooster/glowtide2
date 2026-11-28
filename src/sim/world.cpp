@@ -960,9 +960,17 @@ void World::lane() {
                 for (int q = sStart_[c]; q < sStart_[c + 1]; ++q) {
                     const int i = sOrder_[q];
                     if (s.power[i] <= 0 || (s.flags[i] & (kSfLob | kSfResist))) continue;
+                    if (s.z[i] < kMuzzleZ + 2.5f) continue;  // the lantern's own glow keeps its lens clear (no death spiral)
                     const float dx = s.x[i] - P.x, dz = s.z[i] - P.z;
                     if (dx * dx + dz * dz < P.r * P.r) {
-                        s.power[i] = 0;
+                        // lava erases a shot; an ember trail burns half of it, once (a crowd of runners cannot snuff the stream)
+                        if (P.kind == kPoolTrail) {
+                            if (s.state[i] & kSsDark) continue;  // dimmed once (as an eclipse priest dims)
+                            s.power[i] /= 2;
+                            s.state[i] |= kSsDark;
+                        } else {
+                            s.power[i] = 0;
+                        }
                         ++erased;
                     }
                 }

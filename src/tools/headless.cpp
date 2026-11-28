@@ -336,6 +336,84 @@ int cmdWorth(const Opt& o) {
     return 0;
 }
 
+// The Titans, tuned on their own (the bake judges greedy on one seed; a Titan is long and chaotic): for two enemy
+// strengths, the mountain grows until greedy no longer wins all three seeds or passes its target time; the row whose
+// greedy median lands nearest 0.75 T and that the novice wins at least once is kept. Writes the table with --out.
+int cmdTitanTune(const Opt& o) {
+    std::vector<int> levels;
+    for (const char* p = o.list ? o.list : ""; *p;) {
+        const int n = std::atoi(p);
+        if (n >= 1 && n <= kCampaignLevels) levels.push_back(n);
+        while (*p && *p != ',') ++p;
+        if (*p == ',') ++p;
+    }
+    std::vector<BakedRow> out(levels.size());
+    std::atomic<int> next{0};
+    std::mutex mu;
+    auto worker = [&]() {
+        World w;
+        for (;;) {
+            const int k = next++;
+            if (k >= int(levels.size())) return;
+            const int n = levels[size_t(k)];
+            BakedRow best = bakedRow(n);
+            float bestScore = 1e9f, bestT = 0;
+            int bestNovice = 0;
+            for (float u : {0.003f, 0.01f, 0.03f, 0.1f, 0.3f}) {
+                for (float h = 0.00005f; h <= 2.0f; h *= 1.8f) {
+                    BakedRow r{0, u, h, 1};
+                    const LevelDef d = makeLevel(n, 0, &r);
+                    float ts[3];
+                    int wins = 0;
+                    for (int s = 0; s < 3; ++s) {
+                        RunOptions ro;
+                        ro.policy = kBotGreedy;
+                        ro.noise = u64(s);
+                        const RunResult g = runLevel(d, ro, &w);
+                        ts[s] = g.won ? g.seconds / maxv(1.0f, d.targetT) : 9.0f;
+                        wins += g.won ? 1 : 0;
+                    }
+                    if (wins < 3) break;  // a bigger mountain only gets harder
+                    std::sort(ts, ts + 3);
+                    const float t = ts[1];
+                    int nw = 0;
+                    if (t > 0.45f) {
+                        for (int s = 0; s < 3; ++s) {
+                            RunOptions ro;
+                            ro.policy = kBotNovice;
+                            ro.noise = u64(s + 1);
+                            nw += runLevel(d, ro, &w).won ? 1 : 0;
+                        }
+                    }
+                    const float score = std::fabs(t - 0.75f) + (nw == 0 ? 0.6f : 0.0f);
+                    if (score < bestScore) bestScore = score, best = r, bestT = t, bestNovice = nw;
+                    if (t > 1.0f) break;
+                }
+            }
+            std::lock_guard<std::mutex> lock(mu);
+            out[size_t(k)] = best;
+            std::printf("[titan] %3d u %.3f h %.4f greedy T %.2f novice %d/3\n", n, best.uScale, best.hScale, bestT, bestNovice);
+            std::fflush(stdout);
+        }
+    };
+    std::vector<std::thread> th;
+    for (int j = 0; j < maxv(1, o.jobs); ++j) th.emplace_back(worker);
+    for (auto& t : th) t.join();
+    for (size_t k = 0; k < levels.size(); ++k) setBakedRow(levels[k], out[k]);
+    if (o.out) {
+        FILE* f = std::fopen(o.out, "wb");
+        if (!f) return 1;
+        std::fprintf(f, "// The bake's table (TECH_SPEC 3.8): one row a campaign level: seed, health-unit scale, mountain-health scale, flags.\n"
+                        "// Written by glowtide2_headless --sim bake (the Titans by --sim titantune).\n");
+        for (int n = 1; n <= kCampaignLevels; ++n) {
+            const BakedRow& r = bakedRow(n);
+            std::fprintf(f, "{%uu, %.4ff, %.4ff, %u},\n", r.seed, r.uScale, r.hScale, unsigned(r.flags));
+        }
+        std::fclose(f);
+    }
+    return 0;
+}
+
 // ENDLESS's stage scales from the baked campaign (GD 13: a stage is sized as a campaign level of the same difficulty would
 // be): the median mountain-health scale of each form's levels and the median enemy scale of each world's, as C++ rows.
 int cmdStageScales() {
@@ -500,6 +578,7 @@ int main(int argc, char** argv) {
     if (!std::strcmp(o.cmd, "worth")) return cmdWorth(o);
     if (!std::strcmp(o.cmd, "endless")) return cmdEndless(o);
     if (!std::strcmp(o.cmd, "stagescales")) return cmdStageScales();
+    if (!std::strcmp(o.cmd, "titantune")) return cmdTitanTune(o);
     std::fprintf(stderr, "unknown --sim %s\n", o.cmd);
     return 2;
 }

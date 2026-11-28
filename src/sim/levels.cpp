@@ -776,11 +776,14 @@ LevelDef makeStage(u64 runSeed, int stage, int worldsReached) {
     d.mountain = d.kind == kTitan ? W2.mountains[4] : W2.mountains[r.next() % 4u];
     fillLevel(d, g);
     d.targetT = d.kind == kTitan ? 90.0f : 36.0f;
-    sizeLevel(d, kStageU[d.world], kStageH[d.mountain]);  // as the baked campaign sizes such a level
-    // compounding past stage 20 (GD 13)
-    if (stage > 20) {
+    // As the baked campaign sizes such a level (each form's and world's median scales), the first five stages easing a run
+    // in; a stage's mountain never below 2% of the formula's (a Titan's campaign median can be tiny).
+    const float early = stage < 6 ? 0.4f + 0.12f * float(stage) : 1.0f;
+    sizeLevel(d, kStageU[d.world] * early, maxv(0.02f, kStageH[d.mountain]) * early);
+    // Compounding past stage 15 (GD 13 said 16% past 20; measured, a drafted rank-V build outgrew that: 60% past 15).
+    if (stage > 15) {
         double f = 1.0;
-        for (int k = 20; k < stage; ++k) f *= 1.16;
+        for (int k = 15; k < stage; ++k) f *= 1.6;
         d.U = i64(minv(double(d.U) * f, 4.0e17));
         d.H = i64(minv(double(d.H) * f, 4.0e17));
     }
