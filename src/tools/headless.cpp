@@ -1,4 +1,5 @@
 // glowtide2_headless: simulation runs, bots, the level bake, the worth test, ENDLESS's test (TECH_SPEC 3.8). No window.
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -29,6 +30,7 @@ struct Opt {
     const char* out = nullptr;
     const char* report = nullptr;
     const char* scene = nullptr;
+    const char* list = nullptr;  // bake: --list a,b,c
     u64 seed = 1;
 };
 
@@ -58,6 +60,7 @@ bool parse(int argc, char** argv, Opt& o) {
         else if (!std::strcmp(k, "--scale")) o.scale = float(std::atof(take()));
         else if (!std::strcmp(k, "--u")) o.u = float(std::atof(take()));
         else if (!std::strcmp(k, "--endless")) o.endless = true;
+        else if (!std::strcmp(k, "--list")) o.list = take();
         else if (!std::strcmp(k, "--h")) o.h = float(std::atof(take()));
         else if (!std::strcmp(k, "--bot")) {
             o.bot = botByName(take());
@@ -172,7 +175,7 @@ BakeOut bakeLevel(int n, int iters) {
             row.uScale = 0.1f;
             tuneH(12);
         }
-        for (int pass = 0; pass < 2; ++pass) {
+        for (int pass = 0; pass < 5; ++pass) {
             // enemy strength: a search in log space between 0.02 and 8
             float lo = 0.02f, hi = 8.0f;
             if (!check(lo)) {
@@ -211,17 +214,29 @@ BakeOut bakeLevel(int n, int iters) {
 
 int cmdBake(const Opt& o) {
     const int from = clampv(o.from, 1, kCampaignLevels), to = clampv(o.to, from, kCampaignLevels);
-    std::vector<BakeOut> outs(size_t(to - from + 1));
-    std::atomic<int> next{from};
+    std::vector<int> levels;  // --list a,b,c: only those (a re-bake of the rejected ones), else from..to
+    if (o.list) {
+        for (const char* p = o.list; *p;) {
+            const int n = std::atoi(p);
+            if (n >= 1 && n <= kCampaignLevels) levels.push_back(n);
+            while (*p && *p != ',') ++p;
+            if (*p == ',') ++p;
+        }
+    } else {
+        for (int n = from; n <= to; ++n) levels.push_back(n);
+    }
+    std::vector<BakeOut> outs(levels.size());
+    std::atomic<int> next{0};
     std::mutex mu;
     const double t0 = nowSeconds();
     auto worker = [&]() {
         for (;;) {
-            const int n = next++;
-            if (n > to) return;
+            const int k = next++;
+            if (k >= int(levels.size())) return;
+            const int n = levels[size_t(k)];
             const BakeOut b = bakeLevel(n, o.iters);
             std::lock_guard<std::mutex> lock(mu);
-            outs[size_t(n - from)] = b;
+            outs[size_t(k)] = b;
             std::printf("[bake] %3d %s u %.3f h %.3f T %.2f novice %.2f tries %d%s\n", n, kindName(levelKindOfLocal(localOfLevel(n))),
                         b.row.uScale, b.row.hScale, b.greedyT, b.novice, b.tries, b.row.flags ? "" : "  (not accepted)");
             std::fflush(stdout);
@@ -231,11 +246,11 @@ int cmdBake(const Opt& o) {
     for (int j = 0; j < maxv(1, o.jobs); ++j) th.emplace_back(worker);
     for (auto& t : th) t.join();
     int accepted = 0;
-    for (int n = from; n <= to; ++n) {
-        setBakedRow(n, outs[size_t(n - from)].row);
-        accepted += outs[size_t(n - from)].row.flags ? 1 : 0;
+    for (size_t k = 0; k < levels.size(); ++k) {
+        setBakedRow(levels[k], outs[k].row);
+        accepted += outs[k].row.flags ? 1 : 0;
     }
-    std::printf("[bake] %d of %d accepted in %.0f s\n", accepted, to - from + 1, nowSeconds() - t0);
+    std::printf("[bake] %d of %d accepted in %.0f s\n", accepted, int(levels.size()), nowSeconds() - t0);
     if (o.out) {
         FILE* f = std::fopen(o.out, "wb");
         if (!f) return 1;
@@ -251,15 +266,16 @@ int cmdBake(const Opt& o) {
         FILE* f = std::fopen(o.report, "wb");
         if (f) {
             std::fprintf(f, "| level | kind | u | h | greedy T | novice | accepted |\n|---|---|---|---|---|---|---|\n");
-            for (int n = from; n <= to; ++n) {
-                const BakeOut& b = outs[size_t(n - from)];
+            for (size_t k = 0; k < levels.size(); ++k) {
+                const int n = levels[k];
+                const BakeOut& b = outs[k];
                 std::fprintf(f, "| %d | %s | %.3f | %.3f | %.2f | %.2f | %s |\n", n, kindName(levelKindOfLocal(localOfLevel(n))), b.row.uScale,
                              b.row.hScale, b.greedyT, b.novice, b.row.flags ? "yes" : "no");
             }
             std::fclose(f);
         }
     }
-    return accepted == to - from + 1 ? 0 : 1;
+    return accepted == int(levels.size()) ? 0 : 1;
 }
 
 // ---- the worth test (GD 12.6) -------------------------------------------------------------------------------------
@@ -317,6 +333,31 @@ int cmdWorth(const Opt& o) {
     std::vector<std::thread> th;
     for (int j = 0; j < maxv(1, o.jobs); ++j) th.emplace_back(worker);
     for (auto& t : th) t.join();
+    return 0;
+}
+
+// ENDLESS's stage scales from the baked campaign (GD 13: a stage is sized as a campaign level of the same difficulty would
+// be): the median mountain-health scale of each form's levels and the median enemy scale of each world's, as C++ rows.
+int cmdStageScales() {
+    std::vector<float> h[51], u[kWorlds];
+    for (int n = 1; n <= kCampaignLevels; ++n) {
+        const BakedRow& r = bakedRow(n);
+        if (!(r.flags & 1)) continue;
+        const LevelDef d = makeLevel(n);
+        if (d.hasMountain() && d.mountain >= 1 && d.mountain <= 50) h[d.mountain].push_back(r.hScale);
+        if (d.hasEnemy()) u[d.world].push_back(r.uScale);
+    }
+    auto median = [](std::vector<float>& v, float none) {
+        if (v.empty()) return none;
+        std::sort(v.begin(), v.end());
+        return v[v.size() / 2];
+    };
+    std::printf("// Written by glowtide2_headless --sim stagescales from the baked table.\n");
+    std::printf("constexpr float kStageH[51] = {1.0f");
+    for (int m = 1; m <= 50; ++m) std::printf(",%s%.3ff", m % 10 == 1 ? "\n    " : " ", median(h[m], 0.5f));
+    std::printf("};\nconstexpr float kStageU[kWorlds] = {");
+    for (int w = 0; w < kWorlds; ++w) std::printf("%s%.3ff", w ? ", " : "", median(u[w], 0.5f));
+    std::printf("};\n");
     return 0;
 }
 
@@ -378,7 +419,8 @@ int main(int argc, char** argv) {
         int wins = 0, runs = 0;
         const double t0 = nowSeconds();
         for (int n = o.from; n <= o.to; ++n) {
-            const LevelDef d = makeLevel(n);
+            BakedRow row{0, o.u > 0 ? o.u : 1.0f, o.h > 0 ? o.h : 1.0f, 0};
+            const LevelDef d = (o.u > 0 || o.h > 0) ? makeLevel(n, 0, &row) : makeLevel(n);
             for (int s = 0; s < o.seeds; ++s) {
                 RunOptions ro;
                 ro.policy = o.bot;
@@ -457,6 +499,7 @@ int main(int argc, char** argv) {
     if (!std::strcmp(o.cmd, "bake")) return cmdBake(o);
     if (!std::strcmp(o.cmd, "worth")) return cmdWorth(o);
     if (!std::strcmp(o.cmd, "endless")) return cmdEndless(o);
+    if (!std::strcmp(o.cmd, "stagescales")) return cmdStageScales();
     std::fprintf(stderr, "unknown --sim %s\n", o.cmd);
     return 2;
 }

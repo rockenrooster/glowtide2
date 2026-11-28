@@ -13,6 +13,8 @@ BakedRow gBaked[kCampaignLevels] = {
 #include "sim/levels_baked.inc"
 };
 
+#include "sim/stage_scales.inc"
+
 constexpr int kMuls[] = {2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50};
 constexpr int kDivs[] = {2, 3, 4, 5, 8, 10, 15, 20};
 constexpr int kHeavies[] = {2, 3, 5, 10};
@@ -774,7 +776,7 @@ LevelDef makeStage(u64 runSeed, int stage, int worldsReached) {
     d.mountain = d.kind == kTitan ? W2.mountains[4] : W2.mountains[r.next() % 4u];
     fillLevel(d, g);
     d.targetT = d.kind == kTitan ? 90.0f : 36.0f;
-    sizeLevel(d, 1.0f, 1.0f);
+    sizeLevel(d, kStageU[d.world], kStageH[d.mountain]);  // as the baked campaign sizes such a level
     // compounding past stage 20 (GD 13)
     if (stage > 20) {
         double f = 1.0;
