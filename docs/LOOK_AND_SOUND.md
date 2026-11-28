@@ -141,6 +141,36 @@ back, card, star, crown, result, draft pick). Crowd sounds are beds scaled by co
 Short-term loudness in play −14 LUFS ±2, true peak below −1 dBFS (`tools\wav_metrics.py`); music ducks under big
 moments; nothing harsh above 8 kHz in sustained beds. The owner judges on a phone (PC runs are silent).
 
+### 5.6 As built (2026-11-28, after the owner found the first build sounding like GLOWTIDE 1)
+
+Nothing of GLOWTIDE 1's sound is left. Not LIGHTWELL's band either (that is RAVEFORM's club sound): GLOWTIDE 2 has its
+own, cinematic and wide.
+
+- **The band** (`src/audio/band.cpp`), live on the audio thread. Songs: DAWNREACH D lydian 104, EMBERDEEP E phrygian
+  112, FROSTVEIL B dorian 96, VERDANT HOLLOW G mixolydian 100, STORMCROWN C minor 120, SUNKEN REEF A flat major 92,
+  PRISM DUNES A phrygian dominant 108, BRASSWORKS B flat dorian 116, VOIDMARCH C sharp minor 88, GLOOMHEART D harmonic
+  minor 124; each with eight bars of chords (triads with an added ninth or their seventh), a Titan variant in a darker
+  mode, an arpeggio, a groove and a two-bar motif. Voices: the aurora pad (detuned saws; its filter opens with the
+  tide), the prism (two-operator FM glass, each world its own colour; a dotted-eighth ping-pong delay), the bass (sub
+  and saw, ducked by the kick), drums (kick with a knock, snare, hats, toms, crash and a swell into each eight bars),
+  the beacon lead (the motif at a full flood) and the Titans' brass and taiko.
+- **The tide's layers**: HUSH the pad alone; calm the pad and the arpeggio on quarters; then the bass (0.12), the kick
+  (0.28), the hats (0.38), the snare (0.5), the arpeggio on sixteenths (0.58), fills (0.62), the motif (0.78). A Titan
+  plays at 0.55 at least.
+- **The pop ladder**: every gate pass sends a rung (its row and factor) to the band; on the next thirty-second the loudest
+  waiting one sounds as a prism bell from the chord the band is on (x20 and up: three notes; a divide: muted, an octave
+  down; a heavy gate: a deep strike). While the flood plays them, the band's arpeggio steps back to quarters.
+- **The flood bed**: two band-passed rushes of air wandering apart (left, right) and a glitter of pings on the chord,
+  growing with the stream's size; the lantern's droplet only while the stream is small.
+- **One-shots** (`src/audio/synth.cpp`): 32 layered recipes (sweeps, FM, filtered noise, grit, glitter, bubbles,
+  saw stacks, saturation), each with its voice limit and reverb send; the tonal ones (win chord, stars, tink, geode,
+  chime, horn, lose) move into the song's key. Hits by material: the gloom's wet tap, armour's ring, a shield's hum,
+  the null's swallow, a bubble's splash. The mountain: a stone thump per hit, a crack with grit and a creak at each
+  threshold, the chunks landing (debris), the fall's rumble.
+- **The mix**: one hall (an eight-line feedback delay network, 2.4 s) for everything; the master glues (2.5:1 over
+  −14 dBFS), adds the lows' harmonics above 170 Hz for phone speakers, and limits under −1 dBFS. Renders: the flood
+  −11.4 LUFS, the music alone −15 to −16, a Titan −13.6, true peaks −1.4 dBTP or lower.
+
 ---
 
 ## 6. Packs and their order

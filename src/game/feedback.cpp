@@ -42,11 +42,14 @@ void Feedback::star(int k) { play(kSndStar0 + clampv(k, 0, 2), 0.7f, 0); }
 void Feedback::uiTap() { play(kSndUiTap, 0.5f, 0); }
 void Feedback::card() { play(kSndChime, 0.35f, 0.3f, 0.75f); }
 
-void Feedback::setTide(i64 tide, i64 P) {
+void Feedback::setTide(const World& w, bool paused) {
     if (!mixer_) return;
-    const double rel = double(tide) / double(maxv<i64>(1, P));
+    const double rel = double(w.tide) / double(maxv<i64>(1, w.def.P));
     const float x = rel > 1 ? float(std::log10(rel)) / 4.0f : 0.0f;
     mixer_->setIntensity(clampv(x, 0.0f, 1.0f));
+    shots_ = paused ? 0 : w.s.n;
+    // the flood bed: 10 shots a third, 100 two thirds, a thousand the whole
+    mixer_->setFlood(shots_ > 0 && sound_ ? clampv(float(std::log10(1.0 + double(shots_))) / 3.0f, 0.0f, 1.0f) : 0.0f);
 }
 
 void Feedback::reset(const LevelDef& d) {
@@ -63,9 +66,11 @@ void Feedback::reset(const LevelDef& d) {
         }
         row = nz;
         gateRow_[g] = u8(minv(row, 5));
+        gateKind_[g] = d.gates[g].kind;
         gateNoteAt_[g] = -1;
     }
-    lastPip_ = lastChip_ = lastPop_ = lastThump_ = lastTink_ = lastPff_ = lastTick_ = lastZap_ = lastGateHaptic_ = lastHit_ = lastBoom_ = -10;
+    lastPip_ = lastChip_ = lastPop_ = lastThump_ = lastTink_ = lastPff_ = lastTick_ = lastZap_ = lastGateHaptic_ = lastHit_ = lastBoom_ =
+        lastDiv_ = lastHeavy_ = -10;
 }
 
 void Feedback::onTick(const World& w, float t) {
@@ -77,8 +82,9 @@ void Feedback::onTick(const World& w, float t) {
     for (int i = 0; i < w.eventCount; ++i) {
         const Event& e = w.events[i];
         switch (e.type) {
-            case kEvFire:
-                if (every(lastPip_, t, 0.11f)) play(kSndPip, 0.12f, pan(w.launcherX), 0.95f + 0.1f * rnd());
+            case kEvFire:  // droplets while the stream is small; past that the flood bed carries it
+                if (shots_ < 60 && every(lastPip_, t, 0.11f))
+                    play(kSndPip, 0.12f * (1.0f - float(shots_) / 60.0f), pan(w.launcherX), 0.95f + 0.1f * rnd());
                 break;
             case kEvBarrelFire:
                 if (e.a == kUCannon || e.a == kUMortar) {
@@ -94,24 +100,34 @@ void Feedback::onTick(const World& w, float t) {
                 }
                 break;
             case kEvGatePass: {
+                // The pop ladder, grown (LOOK_AND_SOUND 5.3): a prism note from the band's chord, a rung up for each row
+                // from the lantern and for each doubling of the factor; x20 and up a chord; a heavy gate a deep strike.
                 const int g = clampv(e.a, 0, kMaxGates - 1);
                 if (t - gateNoteAt_[g] < 0.09f && t >= gateNoteAt_[g]) break;
                 gateNoteAt_[g] = t;
                 const float k = maxv(2.0f, float(e.v));
                 const int step = clampv(int(std::log2(k) + 0.5f) - 1, 0, 5);
                 const int note = clampv(2 * int(gateRow_[g]) + step, 0, 10);
-                const float gain = minv(0.75f, 0.35f + 0.08f * float(e.b));
-                play(kSndLadder0 + note, gain, pan(e.x));
-                if (k >= 20) {  // a chord instead of a note (GD 16)
-                    play(kSndLadder0 + minv(10, note + 2), gain * 0.7f, pan(e.x), 1.0f, 0.03f);
-                    play(kSndLadder0 + minv(10, note + 4), gain * 0.6f, pan(e.x), 1.0f, 0.06f);
+                const float vel = minv(1.0f, 0.45f + 0.1f * float(e.b));
+                if (gateKind_[g] == kGHeavy) {
+                    if (every(lastHeavy_, t, 0.25f)) {
+                        if (sound_ && mixer_) mixer_->gateNote(note, vel, pan(e.x), 2, false);
+                        play(kSndThump, 0.35f, pan(e.x), 0.8f);
+                    }
+                } else if (sound_ && mixer_) {
+                    mixer_->gateNote(note, vel, pan(e.x), 0, k >= 20);
                 }
                 if (every(lastGateHaptic_, t, 0.085f)) haptic(kHapticLight, t);
                 break;
             }
-            case kEvGateDiv:
-                if (e.b > 0 && every(lastPff_, t, 0.12f)) play(kSndPff, 0.45f, pan(e.x), 0.9f);
+            case kEvGateDiv: {  // a muted note an octave down, and the breath
+                const int g = clampv(e.a, 0, kMaxGates - 1);
+                if (e.b > 0 && every(lastDiv_, t, 0.12f)) {
+                    if (sound_ && mixer_) mixer_->gateNote(clampv(2 * int(gateRow_[g]), 0, 10), 0.6f, pan(e.x), 1, false);
+                    if (every(lastPff_, t, 0.3f)) play(kSndPff, 0.3f, pan(e.x), 0.9f);
+                }
                 break;
+            }
             case kEvGateReveal: play(kSndChime, 0.4f, pan(e.x), 1.2f); break;
             case kEvGateChange:
                 if (e.b == 5) play(kSndFreeze, 0.5f, pan(e.x));
@@ -121,11 +137,15 @@ void Feedback::onTick(const World& w, float t) {
             case kEvReservoir:
                 if (every(lastTink_, t, 0.07f)) play(kSndTink, 0.25f, pan(e.x), 1.2f + 0.3f * rnd());
                 break;
-            case kEvHit:
-                if (e.b == 1 || e.b == 2 || e.b == 5) {
+            case kEvHit:  // by what was hit: armour rings, a shield or a mirror hums, the null and the sponge swallow
+                if (e.b == 1) {
                     if (every(lastHit_, t, 0.07f)) play(kSndClang, 0.22f, pan(e.x), 0.9f + 0.3f * rnd());
+                } else if (e.b == 2 || e.b == 5) {
+                    if (every(lastHit_, t, 0.08f)) play(kSndShield, 0.22f, pan(e.x), 0.9f + 0.2f * rnd());
                 } else if (e.b == 3 || e.b == 4) {
                     if (every(lastHit_, t, 0.09f)) play(kSndPff, 0.25f, pan(e.x), 1.6f);
+                } else if (e.b == 6) {
+                    if (every(lastHit_, t, 0.08f)) play(kSndSplash, 0.15f, pan(e.x), 1.8f);
                 } else if (every(lastChip_, t, 0.05f)) {
                     play(kSndChip, 0.22f, pan(e.x), 0.9f + 0.25f * rnd());
                 }
@@ -177,10 +197,11 @@ void Feedback::onTick(const World& w, float t) {
                     play(kSndThump, clampv(0.2f + float(share) * 60.0f, 0.2f, 0.6f), pan(e.x), 0.9f + 0.2f * rnd());
                 }
                 break;
-            case kEvMountainStage:
+            case kEvMountainStage:  // the crack, the chunks breaking away and landing
                 play(kSndCrack, 0.8f, 0);
                 play(kSndShatterBig, 0.7f, 0, 0.9f, 0.04f);
                 play(kSndRumble, 0.6f, 0);
+                play(kSndDebris, 0.6f, 0.2f * (rnd() - 0.5f), 0.9f + 0.2f * rnd(), 0.45f);
                 if (mixer_) mixer_->duck(0.5f);
                 haptic(kHapticMedium, t);
                 break;
@@ -206,15 +227,17 @@ void Feedback::onTick(const World& w, float t) {
                 play(kSndCoreHit, 0.75f, pan(e.x));
                 haptic(kHapticStrong, t);
                 break;
-            case kEvWin:
+            case kEvWin:  // the mountain falls: rumble, the break, the chunks landing; the band resolves on its tonic
                 play(kSndRumble, 0.8f, 0, 0.7f);
                 play(kSndShatterBig, 0.8f, 0, 0.8f, 0.1f);
+                play(kSndDebris, 0.7f, 0, 0.8f, 0.6f);
                 play(kSndWinChord, 0.75f, 0, 1.0f, 0.5f);
-                if (mixer_) mixer_->duck(1.2f);
+                if (mixer_) mixer_->cadence(true), mixer_->duck(1.2f);
                 haptic(kHapticWin, t);
                 break;
             case kEvLose:
                 play(kSndLose, 0.7f, 0);
+                if (mixer_) mixer_->cadence(false);
                 haptic(kHapticLose, t);
                 break;
             case kEvGeodeAppear: play(kSndTink, 0.35f, pan(e.x), 1.5f); break;

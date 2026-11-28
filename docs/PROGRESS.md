@@ -7,12 +7,12 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
 
 | Part | State |
 |---|---|
-| Simulation (`src/sim`) | Done: 50 upgrades, 50 enemies (plus 5 children), 50 mountains with parts, phases and Titan scripts, 8 gate kinds to ×50 and ÷20, the damage model, waves, bots (greedy, novice, podless, drafter), the level machine (calendar, 23 recipes), ENDLESS stages. Unit tests: 1,973 checks |
+| Simulation (`src/sim`) | Done: 50 upgrades, 50 enemies (plus 5 children), 50 mountains with parts, phases and Titan scripts, 8 gate kinds to ×50 and ÷20, the damage model, waves, bots (greedy, novice, podless, drafter), the level machine (calendar, 23 recipes), ENDLESS stages. Unit tests: 2,095 checks (with the sound's) |
 | The bake | All 600 levels baked into `src/sim/levels_baked.inc` (see "The bake" below) |
 | Renderer (`src/gfx`) | Done: HDR forward renderer (R11G11B10F), bloom pyramid, ACES composite with each world's grade, FXAA; signed-distance models meshed at start-up (creatures with per-part animation, mountains pre-broken into 40 chunks, towers, barrels, allies, gates, crystals, props); instanced meshes; shots and the flood's light map; particles; decals; beams; glass gates; a screen-space sky. Three tiers picked by a GPU probe |
 | View (`src/game/view.cpp`) | Done: every sim event becomes particles, beams, rings, numbers, camera kicks, hit-stops; the mountain cracks at 75/50/25% and falls chunk by chunk with dawn |
 | Screens and flow | Done: HOME (raised shot, PLAY, ENDLESS, ARMORY, LEVELS, update pill), LEVELS with the world strip, ARMORY (three tabs, fifty tiles each, the met thing's model turning), ENDLESS and DAILY TIDE, the draft and curses, results (stars, crown, time, tide, MVP), lose with a counter tip, PAUSE, SETTINGS (sound, music, haptics, auto-fire, reduce flashing, damage numbers, QUALITY, reset), first-meeting cards at 30% speed |
-| Sound | Done: the G1 synth bank plus 17 new sounds (boom, zap, laser, whoosh, clang, rumble, roar, splash, chime, alarm, freeze, horn, kick, snare, hat, tom, bass); per-world music whose band builds with the flood (bass, kick, hats, snare, four on the floor and tom fills); Titans drive every beat |
+| Sound | Rebuilt 2026-11-28 (the owner: it all sounded like GLOWTIDE 1): a live band (`src/audio/band.cpp`) with ten songs, each in its own key, mode and tempo (88-124 bpm), eight-bar progressions and a Titan variant, layers that come in with the tide (pad, prism arpeggio, bass, kick, hats, snare, fills, the beacon motif), and the gates playing prism notes from the band's chord on the next thirty-second; the flood bed (the stream's rush and glitter); 32 one-shots resynthesized in layers (none of GLOWTIDE 1's recipes left), tonal ones moved into the song's key; a hall reverb every source sends to, a ping-pong delay, and a master with glue compression, a bass enhancer for phone speakers and the limiter |
 | Save | Done: v2, 600 levels of stars and crowns, met things, the run in progress, ENDLESS best and build, the last 14 DAILY bests |
 | Android APK | Builds (dev 3.5 MB); the release workflow builds `glowtide2.apk` on GitHub for every push |
 | Browser build | Builds with Emscripten; published to GitHub Pages |
@@ -25,11 +25,35 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   rebuilds the renderer, LEVELS turns worlds and opens a level, ARMORY's tabs and tiles, ENDLESS opens after level 10,
   stage 1 cleared offers a draft of three, the drafted upgrade is on the lantern at stage 2, the save keeps the run,
   the stars and the level.
+- The Android emulator (2026-11-28, the owner's call instead of the 12R; AVD Glowtide2_API35, software rendering, its
+  CPU many times slower than a phone; `scripts\emulator-suite-android.ps1`): flow test 73 of 73, determinism against
+  the PC 15 of 15 levels equal, back key, save through a force-stop, 10 background/foreground cycles, the release APK
+  (starts, ignores arguments, not debuggable) all pass. Cold start 4.1 s and bench_flood's frame times fail there as a
+  software-rendered emulator must (a phone's numbers, not these, are the contract). The audio thread in bench_flood
+  (2,958 shots): 3.0 ms a 20 ms buffer at the median; the sound bank builds in 0.97 s there (45 ms on the PC).
+  `simhash-android.ps1`, `save-android.ps1` and `coldstart-android.ps1` still expected GLOWTIDE 1's log lines: fixed.
+- Sound renders (`--render-audio`, PC silent): the flood (level 40) −11.4 LUFS, true peak −1.4 dBTP, 58% of its
+  energy above 300 Hz; the music alone −15 to −16 LUFS; a Titan −13.7; no clipping, no DC, no clicks; 60 s of music
+  mixes in 0.77 s on one PC core. Unit tests now 2,095 checks with the sound's own (every song and Titan finite, under
+  the ceiling, allocation-free; a gate's note heard with MUSIC off).
 - Pictures of every screen and of worlds 1, 2, 4, 5, 8 in play (`captures\g2\`), and a strip of the fall.
 - Shaders: every one validated by glslangValidator as GLSL ES 3.00 at build time.
 
 ## Fixed on 2026-11-28
 
+- **The breaking mountain** (the owner: the pieces that break off look "really glitchy and exploding geometry"): each
+  mountain was one skin whose vertices carried the chunk of their nearest Voronoi seed, so a triangle across two chunks
+  stretched when one flew off, and the hole showed the hollow inside. Each chunk is now meshed on its own as the
+  mountain cut by its cell (`sdfMesh`, `src/gfx/sdf.cpp`): a closed solid, reaching a grid cell past its own cell so
+  neighbours overlap along the seams (no gaps where three meet; the crease points are computed the same way from both
+  sides). The broken faces are the rock within, darker, veined with the world's crystal light. The whole mountain
+  looks as before (compared side by side at 1080x2400 on mountains 1, 11, 41); meshes went from about 4,400 to 14,000
+  vertices (28,000 triangles), built in about 40 ms on the PC.
+- **The sound** (the owner, after playing the first test build: "all of the audio sounds the same as glowtide 1... we
+  need more effort in the audio quality and audio effects"): it was GLOWTIDE 1's synth, pentatonic ladder and world pads
+  with the namespace changed. Rebuilt: see "Sound" in the status table and LOOK_AND_SOUND 5 (as built). Renders:
+  `glowtide2_headless --render-audio flood|music|titan|worlds|gates|sfx|ui|win|lose --out x.wav`, read with
+  `tools\wav_metrics.py` and `tools\spectrogram.py` (the PC stays silent).
 - **The shots** (the owner: "Those projectiles do not look like updated or upgraded glowtide 1 projectiles at all"):
   rebuilt as GLOWTIDE's teardrop wisps grown up: a three-tone body with a white-hot core, the tip leaning and
   wobbling, the hop as they fly, the pop at every gate, plus a halo of their own light, a streak behind them and heat
@@ -89,14 +113,18 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
 - Play it: the release APK from GitHub, or the browser build at https://rockenrooster.github.io/glowtide2/.
 - The look: is it at the bar you set? Which worlds or mountains read poorly? (Some mountains are abstract shapes:
   THE THUNDERHEAD is a storm cloud floating over the lane's end.)
-- The music: the band builds with your flood (bass, then drums). Too busy, too quiet?
+- The sound, rebuilt after your note (nothing of GLOWTIDE 1's is left): each world has its own song in its own key and
+  mode, the band grows with your flood, and every gate your stream passes rings a note of the band's chord in time with
+  it. Listen for: too busy at a full flood? the gates' notes too loud or too soft against the music? the bass on your
+  phone's speaker? Each part has its own level (`kMusicGain`, `kEffectsGain`, `kGateGain` in `src/audio/mixer.cpp`).
+- The mountain's fall: the chunks now break off as solid rock with crystal-veined insides. Still glitchy anywhere?
 - Difficulty: the bake sized every level with bots; name any level that felt unfair or dull.
 - Upgrades: the worth test now passes 42 of 50 by at least one of its two yardsticks. Lowest: WARD (a heal) and
   FANFIRE (pays on wide gates); highest: TUNGSTEN, COMET, RAILGUN, LIGHTHOUSE, LIGHT KNIGHTS, RALLY. Name any that
   feels useless or a must-pick.
-- Devices: not yet checked on a phone in this session (the S25 was in use, the 12R units are reserved). The release
-  build is debug-signed per run until a release key exists (`scripts\release-key.ps1`, the owner's to run: it asks for a
-  password).
+- Devices: checked on the PC's Android emulator (your call, 2026-11-28: an emulator instead of the 12R); see "Checks
+  run". The release build is debug-signed per run until a release key exists (`scripts\release-key.ps1`, the owner's to
+  run: it asks for a password).
 - No local web server was started (your ban): the browser build was not tried on the PC.
 
 ## The bake

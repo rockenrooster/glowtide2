@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "core/clock.h"
 #include "core/log.h"
 #include "core/tuning.h"
 
@@ -148,7 +149,10 @@ void View::loadLevel(Renderer& r, const LevelDef& d) {
     }
     for (int k = 0; k < d.poolCount; ++k) (void)k;
     if (d.mountain >= 1 && d.mountain <= 50 && mountain_[d.mountain] < 0) {
+        const double t0 = nowSeconds();
         const MeshCpu m = buildMountain(d.mountain, world);
+        G2_LOG("mountain %d: %d vertices, %d triangles, built in %.0f ms", d.mountain, int(m.v.size()), int(m.idx.size() / 3),
+               (nowSeconds() - t0) * 1000.0);
         mountain_[d.mountain] = r.addMesh(m);
         chunkCentre_[d.mountain] = m.chunkCentre;
         const int pt = kMountains[d.mountain].partType;

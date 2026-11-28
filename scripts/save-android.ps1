@@ -13,7 +13,7 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) "glowtide2_save_$PID"
 New-Item -ItemType Directory -Force $tmp | Out-Null
 $seed = Join-Path $tmp 'seed.txt'
 $backup = Join-Path $tmp 'backup.txt'
-$want = 'level 7, 16 stars, sound 1 music 0 haptics 1 auto-fire 1'
+$want = 'level 7 (reached 7), 16 stars'  # GLOWTIDE 2's "save:" line (Game::init)
 $fail = 0
 # exec-in / exec-out move the bytes unchanged (no shell quoting in between).
 function Push-Save([string]$local) {

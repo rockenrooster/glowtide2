@@ -131,6 +131,11 @@ MeshCpu buildMountain(int form, int world) {
     m.noiseSeed = u32(form);
     m.chunks = 40;
     m.chunkSeed = u32(form * 31 + 5);
+    // the broken faces: the rock darker within, veined with the world's crystal light
+    m.innerColor = 0;
+    for (int sh = 0; sh <= 16; sh += 8) m.innerColor |= u32(float((L.rock2 >> sh) & 255) * 0.6f) << sh;
+    m.innerVein = L.crystal;
+    m.innerGlow = 150;
     const bool titan = sim::kMountains[form].titan;
     switch (form) {
         case 1:  // the old spire: one tall peak, a cave

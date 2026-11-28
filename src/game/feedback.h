@@ -22,7 +22,8 @@ public:
     void star(int k);  // a star lands on the result screen (0..2)
     void uiTap();
     void card();       // a first meeting's card slides in
-    void setTide(i64 tide, i64 P);  // the music's intensity follows the flood
+    // Each frame: the music's intensity follows the tide, the flood bed the stream's size (silent while paused).
+    void setTide(const sim::World& w, bool paused);
 
     // Haptic requests since the last call (the platform plays them).
     int takeHaptics(int* out, int max);
@@ -35,9 +36,11 @@ private:
     audio::Mixer* mixer_ = nullptr;
     bool sound_ = true, haptics_ = true;
     u8 gateRow_[sim::kMaxGates] = {};
+    u8 gateKind_[sim::kMaxGates] = {};
     float gateNoteAt_[sim::kMaxGates] = {};
     float lastPip_ = -1, lastChip_ = -1, lastPop_ = -1, lastThump_ = -1, lastTink_ = -1, lastPff_ = -1, lastTick_ = -1,
-          lastZap_ = -1, lastGateHaptic_ = -1, lastHit_ = -1, lastBoom_ = -1;
+          lastZap_ = -1, lastGateHaptic_ = -1, lastHit_ = -1, lastBoom_ = -1, lastDiv_ = -1, lastHeavy_ = -1;
+    int shots_ = 0;  // the stream's size at the last setTide
     double hapticTimes_[12] = {};  // wall clock, seconds
     int hapticHead_ = 0;
     int pending_[16] = {};

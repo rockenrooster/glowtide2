@@ -118,7 +118,7 @@ bool Game::init(const Args& args, const GameEnv& env) {
     if (args.reduceEffects) save_.reduceFlashing = true;
     {
         const double t0 = nowSeconds();
-        mixer_.init(48000, 0, 1);
+        mixer_.init(48000, 1);
         G2_LOG("audio: sound bank built in %.0f ms", (nowSeconds() - t0) * 1000.0);
     }
     feedback_.init(&mixer_);
@@ -959,7 +959,7 @@ void Game::update(float dt, float alpha) {
     }
     const bool paused = screen_ == Screen::Pause || (screen_ == Screen::Settings && settingsReturn_ == Screen::Pause);
     view_.update(world_, dt, paused);
-    feedback_.setTide(world_.tide, world_.def.P);
+    feedback_.setTide(world_, paused);
     // Haptics the feedback asked for.
     int kinds[16];
     const int n = feedback_.takeHaptics(kinds, 16);

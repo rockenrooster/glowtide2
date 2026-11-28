@@ -1,5 +1,8 @@
 #pragma once
-// Every sound of GAME_DESIGN 12, synthesized once at start-up from small recipes into mono float buffers (TECH_SPEC 6).
+// GLOWTIDE 2's one-shot sounds (LOOK_AND_SOUND 5.4), synthesized once at start-up from layered recipes into mono float
+// buffers: light is glass, air and bells; the gloom is dark, wet and low; stone and metal have grit and ring. Each
+// sound has its voice limit, its share of the hall (the reverb send) and, when it is tonal, the key it was baked in, so
+// the mixer can move it into the band's key. The music is not here: the band (band.h) plays it live.
 
 #include <vector>
 
@@ -8,28 +11,36 @@
 namespace g2::audio {
 
 enum SoundId {
-    kSndPip, kSndTick, kSndPff, kSndChip, kSndShatterSmall, kSndShatterBig, kSndThump, kSndCrack, kSndPopLow, kSndCoreHit,
-    kSndWinChord, kSndStar0, kSndStar1, kSndStar2, kSndLose, kSndUiTap, kSndPulse,
-    kSndTink,        // a geode hit: a short glass pluck at C5, played up the ladder as its health falls
-    kSndGeodeOpen,   // a bright crack and three glass notes rising
-    kSndLadder0,  // eleven ladder notes: C4 D4 E4 G4 A4 C5 D5 E5 G5 A5 C6
-    kSndPluck0 = kSndLadder0 + 11,  // the music's plucks: the same eleven notes, softer
-    // GLOWTIDE 2's arsenal and its enemy (LOOK_AND_SOUND 5)
-    kSndBoom = kSndPluck0 + 11,  // cannon, mortar, meteor, mines: a low burst and a falling sine
-    kSndZap,      // tesla, arcs, chains, static: an electric crackle
-    kSndLaser,    // railgun, laser, lighthouse: a falling sweep
-    kSndWhoosh,   // rockets, the phoenix, an airstrike, a comet
-    kSndClang,    // armour and shields: metal partials
-    kSndRumble,   // a crack, a phase, an avalanche: deep noise
-    kSndRoar,     // a Titan's phase, a giant: a growl
-    kSndSplash,   // acid, the tide, pools
-    kSndChime,    // an upgrade gained: four bells rolled
-    kSndAlarm,    // a strike is coming: two beeps
-    kSndFreeze,   // frost, ice: a glassy shimmer
-    kSndHorn,     // a wave arrives: a low fifth swelling
-    // the music's kit and bass (they rise with the flood: GD 1, LS 5)
-    kSndKick, kSndSnare, kSndHat, kSndTom,
-    kSndBass,     // a round bass note at C2, pitched to the chord's root
+    kSndPip,          // the lantern fires: a droplet of light (sparse: the flood bed carries a big stream)
+    kSndTick,         // a barrel fires: a small mechanism
+    kSndPff,          // a dividing gate, a null hit, a loss: a muffled falling breath
+    kSndChip,         // a hit on the gloom: a wet dark tap
+    kSndShatterSmall, // a plate or a tower breaks: glass and grit
+    kSndShatterBig,   // a big one dies: a boom under glass and sparks
+    kSndThump,        // the mountain is hit: stone
+    kSndCrack,        // the mountain cracks: a split, grit and a creak
+    kSndPopLow,       // the gloom dissolves in the light: a dark gulp, then a sparkle
+    kSndCoreHit,      // the lantern is bitten: a heavy, dissonant hit
+    kSndWinChord,     // a shimmering chord of bells over a swell (tonal)
+    kSndStar0, kSndStar1, kSndStar2,  // three bells (tonal)
+    kSndLose,         // a dark swell that falls
+    kSndUiTap,        // a crisp glass tick
+    kSndTink,         // a geode is hit: a glass tap (tonal)
+    kSndGeodeOpen,    // a crack and a rising run of glass (tonal)
+    kSndBoom,         // cannon, mortar, meteor, mines: a punch, a body and a tail
+    kSndZap,          // tesla, arcs, chains, static: an electric buzz and crackle
+    kSndLaser,        // railgun, laser, lighthouse: a resonant sweep
+    kSndWhoosh,       // rockets, the phoenix, an airstrike, a comet
+    kSndClang,        // armour: struck metal
+    kSndRumble,       // an avalanche, a phase: deep stone
+    kSndRoar,         // a Titan, a giant: a growl through a vowel
+    kSndSplash,       // acid, the tide, pools: liquid and bubbles
+    kSndChime,        // an upgrade gained: a rising run of bells (tonal)
+    kSndAlarm,        // a strike is coming: two tones
+    kSndFreeze,       // frost, ice: crystals and hiss
+    kSndHorn,         // a wave arrives: a low horn swelling
+    kSndShield,       // a shield or a reflection: a ringing hum
+    kSndDebris,       // the mountain's broken chunks land: a stone clatter
     kSndCount
 };
 
@@ -38,10 +49,18 @@ struct Sound {
     int len = 0;
 };
 
+// Per sound: how many voices at once, its reverb send (0..1), and the MIDI note of the key it was baked in (0: not
+// tonal; tonal sounds are moved to the band's key by the mixer, within half an octave).
+struct SoundInfo {
+    u8 limit;
+    float send;
+    u8 keyMidi;
+};
+const SoundInfo& soundInfo(int id);
+
 class Bank {
 public:
-    // timbre: 0 kalimba, 1 glass, 2 bell (the ladder; GAME_DESIGN 12, P4 owner checkpoint).
-    void build(int sampleRate, int timbre);
+    void build(int sampleRate);
     const Sound& get(int id) const { return s_[id]; }
     int rate() const { return rate_; }
 
@@ -51,17 +70,6 @@ private:
     Sound s_[kSndCount];
 };
 
-// A world's music (VARIETY_DESIGN 15): two chords, each two bars of the four-bar loop, and a tempo of 70 to 84 beats a
-// minute. Every note is in C major pentatonic (the ladder's family), voiced from A3 up: a phone speaker has no bass.
-struct MusicStyle {
-    int chords[2][5];
-    float bpm;
-};
-const MusicStyle& worldMusic(int world);  // 1..10
-// A style's pad: the four-bar loop, dark and bright (the tide crossfades them); allocates, so not on the audio thread.
-void buildPad(int rate, const MusicStyle& m, std::vector<float>& dark, std::vector<float>& bright);
-
 float midiHz(float midi);
-extern const int kLadderMidi[11];
 
 }  // namespace g2::audio

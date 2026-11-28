@@ -14,6 +14,7 @@
 #include "sim/bots.h"
 #include "sim/levels.h"
 #include "sim/world.h"
+#include "tools/audio_render.h"
 
 using namespace g2;
 using namespace g2::sim;
@@ -32,6 +33,9 @@ struct Opt {
     const char* scene = nullptr;
     const char* list = nullptr;  // bake: --list a,b,c
     u64 seed = 1;
+    float seconds = 0;  // render-audio
+    int world = 1;
+    bool boss = false;
 };
 
 bool parse(int argc, char** argv, Opt& o) {
@@ -62,6 +66,9 @@ bool parse(int argc, char** argv, Opt& o) {
         else if (!std::strcmp(k, "--endless")) o.endless = true;
         else if (!std::strcmp(k, "--list")) o.list = take();
         else if (!std::strcmp(k, "--h")) o.h = float(std::atof(take()));
+        else if (!std::strcmp(k, "--seconds")) o.seconds = float(std::atof(take()));
+        else if (!std::strcmp(k, "--world")) o.world = std::atoi(take());
+        else if (!std::strcmp(k, "--boss")) o.boss = true;
         else if (!std::strcmp(k, "--bot")) {
             o.bot = botByName(take());
             if (o.bot < 0) return false;
@@ -533,10 +540,11 @@ int main(int argc, char** argv) {
         std::fprintf(stderr,
                      "usage: glowtide2_headless --sim run|range|describe|determinism|soak|bake|worth|endless [--level N] [--from A --to B]\n"
                      "       [--bot greedy|novice|podless|drafter] [--seeds K] [--jobs J] [--upgrade U] [--out file] [--report file]\n"
-                     "       glowtide2_headless --render-audio <scene> --out x.wav\n");
+                     "       glowtide2_headless --render-audio flood|music|titan|worlds|gates|sfx|ui|win|lose --out x.wav\n"
+                     "       [--seconds S] [--level N] [--world W] [--boss]\n");
         return 2;
     }
-    if (!std::strcmp(o.cmd, "audio")) return 2;  // the offline audio renders come back with the sound layer (P4)
+    if (!std::strcmp(o.cmd, "audio")) return renderAudio(o.scene, o.out, o.seconds, o.level, o.world, o.boss);
     if (!std::strcmp(o.cmd, "describe")) {
         for (int n = o.from; n <= o.to; ++n) describe(makeLevel(n));
         return 0;

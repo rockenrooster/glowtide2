@@ -37,8 +37,11 @@ struct SdfModel {
     float noiseAmp = 0, noiseFreq = 1;  // a rocky displacement over everything (mountains)
     u32 noiseSeed = 1;
     V3 lo{-1, -1, -1}, hi{1, 1, 1};     // bounds (finalize grows them to fit)
-    int chunks = 0;                     // Voronoi chunks for breaking (0: none)
+    int chunks = 0;                     // Voronoi chunks for breaking (0: none), each a closed solid
     u32 chunkSeed = 7;
+    u32 innerColor = 0x403848;          // the chunks' broken faces: the rock within (sRGB hex), the veins that run
+    u32 innerVein = 0xC0B0FF;           // through it and how much they glow
+    u8 innerGlow = 0;
 
     SdfPrim& add(const SdfPrim& p) {
         prims.push_back(p);

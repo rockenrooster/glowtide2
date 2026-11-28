@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "audio/mixer.h"
 #include "core/clock.h"
 #include "core/rng.h"
 #include "core/tuning.h"
@@ -220,8 +221,54 @@ static void testNoAllocation() {
     G2_CHECK(allocationCount() == before);
 }
 
+// The sound (LOOK_AND_SOUND 5.6): every world's song and its Titan variant render finite, under the limiter's ceiling
+// and not silent at a full tide, and switch at their bar line; mixing allocates nothing (the audio thread never may);
+// a gate's note is an effect (heard with MUSIC off); the key's tonic sits in C3..B3.
+static void testAudio() {
+    static audio::Mixer m;
+    static float buf[2 * 4800];
+    m.init(48000, 1);
+    auto render = [&](float seconds, float& peak, double& energy) {
+        peak = 0;
+        energy = 0;
+        bool finite = true;
+        for (int n = int(seconds * 10.0f); n > 0; --n) {
+            m.mix(buf, 4800);
+            for (float v : buf) {
+                if (!std::isfinite(v)) finite = false;
+                peak = std::fmax(peak, std::fabs(v));
+                energy += double(v) * double(v);
+            }
+        }
+        return finite;
+    };
+    m.setIntensity(1.0f);
+    float peak = 0;
+    double energy = 0;
+    for (int wv = 1; wv <= 10; ++wv)
+        for (int titan = 0; titan < 2; ++titan) {
+            m.setWorld(wv, titan != 0);
+            const u64 before = allocationCount();
+            G2_CHECK(render(6.0f, peak, energy));  // past a bar line (the longest bar: 88 bpm, 2.7 s)
+            G2_CHECK(allocationCount() == before);
+            G2_CHECK(peak <= 0.9f);
+            G2_CHECK(energy > 100.0);
+            G2_CHECK(m.band().world() == wv && m.band().titan() == (titan != 0));
+            G2_CHECK(m.keyRoot() >= 48 && m.keyRoot() <= 59);
+        }
+    m.setEnabled(true, false);
+    m.setIntensity(0.3f);
+    render(5.0f, peak, energy);  // the hall's tail (2.4 s) dies away
+    render(0.5f, peak, energy);
+    G2_CHECK(energy < 1e-3);  // MUSIC off, nothing playing: silence
+    m.gateNote(5, 1.0f, 0, 0, true);
+    render(0.5f, peak, energy);
+    G2_CHECK(energy > 1.0);  // the gate's chord
+}
+
 int main() {
     const double t0 = nowSeconds();
+    testAudio();
     testRng();
     testTrig();
     testContent();

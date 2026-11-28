@@ -1,6 +1,6 @@
-# Determinism across machines (TECH_SPEC 4.2): the phone's hashes after 60 s of the greedy bot on the hash levels (levels
-# 1-5, geode levels, one of each kind and recipe, a set piece, a replay: kHashLevels in src\sim\level.h; --scenario
-# sim_hash) against the PC's (glowtide2_headless --sim determinism --hash-levels). Exit 0 when every one is equal.
+# Determinism across machines (TECH_SPEC 4.2): the device's hashes after 30 s of the greedy bot on fifteen levels from 1
+# to 600 (--scenario sim_hash, Game::runHashes: "[hash] level N <hex>" under the G2SIM tag) against the PC's
+# (glowtide2_headless --sim determinism prints the same runs). Exit 0 when every one is equal.
 #   scripts\simhash-android.ps1 -Serial moto|tablet|op12r|<serial> [-Install] [-Config dev]
 param(
     [Parameter(Mandatory)][string]$Serial,
@@ -15,12 +15,7 @@ $pcBuild = if ($env:G2_PC_BUILD) { $env:G2_PC_BUILD } else { Join-Path $G2_ROOT 
 $headless = Join-Path $pcBuild 'glowtide2_headless.exe'
 $pcHash = @{}
 $levels = @()  # in the PC's order
-foreach ($l in @(& $headless --sim determinism --hash-levels --seconds 60)) { if ($l -match 'determinism level (\d+): \w+ \(hash ([0-9a-f]+)') { $pcHash[[int]$Matches[1]] = $Matches[2]; $levels += [int]$Matches[1] } }
-if (-not $pcHash.Count) {  # a build from before V4 (G2_PC_BUILD frozen) knows only its fixed list
-    foreach ($lv in 1, 2, 3, 4, 5, 6, 11, 23, 47, 10, 15, 21, 31, 41) {
-        if ("$(& $headless --sim determinism --level $lv --seconds 60)" -match 'hash ([0-9a-f]+)') { $pcHash[$lv] = $Matches[1]; $levels += $lv }
-    }
-}
+foreach ($l in @(& $headless --sim determinism)) { if ($l -match '\[hash\] level\s+(\d+) ([0-9a-f]+)') { $pcHash[[int]$Matches[1]] = $Matches[2]; $levels += [int]$Matches[1] } }
 if (-not $levels.Count) { throw "no PC hashes from $headless" }
 $Serial = Resolve-G2Serial $Serial
 Assert-G2Device $Serial
@@ -41,7 +36,7 @@ try {
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
         $log = @(& $G2_ADB -s $Serial logcat -d --pid=$appPid -s G2SIM:I)
-        if (@($log | Where-Object { $_ -match 'determinism level (\d+): hash' }).Count -ge $levels.Count) { break }
+        if (@($log | Where-Object { $_ -match '\[hash\] level\s+\d+ [0-9a-f]+' }).Count -ge $levels.Count) { break }
         if (-not (Get-G2Pid $Serial)) { Start-Sleep -Seconds 1; $log = @(& $G2_ADB -s $Serial logcat -d --pid=$appPid -s G2SIM:I); break }
         Start-Sleep -Seconds 2
     }
@@ -51,7 +46,7 @@ try {
     Exit-G2DeviceLock $lock
 }
 $phone = @{}
-foreach ($l in $log) { if ($l -match 'determinism level (\d+): hash ([0-9a-f]+)') { $phone[[int]$Matches[1]] = $Matches[2] } }
+foreach ($l in $log) { if ($l -match '\[hash\] level\s+(\d+) ([0-9a-f]+)') { $phone[[int]$Matches[1]] = $Matches[2] } }
 $bad = 0
 foreach ($lv in $levels) {
     $ok = $phone.ContainsKey($lv) -and $phone[$lv] -eq $pcHash[$lv]

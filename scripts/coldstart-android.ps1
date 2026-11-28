@@ -20,10 +20,14 @@ try {
         $since = (& $G2_ADB -s $Serial shell 'date +%m-%d\ %H:%M:%S.000').Trim()
         $out = & $G2_ADB -s $Serial shell "am start -W -n $G2_ACTIVITY"
         $total = ($out | Select-String 'TotalTime: (\d+)').Matches.Groups[1].Value
-        Start-Sleep -Seconds 3
-        $log = @(& $G2_ADB -s $Serial logcat -d -v time -T "$since" -s ActivityTaskManager:I G2LIFE:I)
-        $start = $log | Where-Object { $_ -match "START u0.*$([regex]::Escape($G2_APP_ID))" } | Select-Object -First 1
-        $first = $log | Where-Object { $_ -match 'first frame swapped' } | Select-Object -First 1
+        # Up to 30 s for the first frame (a slow device or the PC's software-rendered emulator takes more than 3).
+        $deadline = (Get-Date).AddSeconds(30)
+        do {
+            Start-Sleep -Seconds 1
+            $log = @(& $G2_ADB -s $Serial logcat -d -v time -T "$since" -s ActivityTaskManager:I G2LIFE:I)
+            $start = $log | Where-Object { $_ -match "START u0.*$([regex]::Escape($G2_APP_ID))" } | Select-Object -First 1
+            $first = $log | Where-Object { $_ -match 'first frame swapped' } | Select-Object -First 1
+        } until (($start -and $first) -or (Get-Date) -gt $deadline)
         if (-not $start -or -not $first) { Write-Host "[coldstart] run ${i}: log lines missing"; continue }
         $t0 = [datetime]::ParseExact($start.Substring(0, 18), 'MM-dd HH:mm:ss.fff', $null)
         $t1 = [datetime]::ParseExact($first.Substring(0, 18), 'MM-dd HH:mm:ss.fff', $null)
