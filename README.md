@@ -1,5 +1,7 @@
 # GLOWTIDE 2
 
+![GLOWTIDE 2: HOME, the first level, a flood in world 9, the dunes of world 7, the Armory](docs/media/screens.jpg)
+
 The sequel to GLOWTIDE: a one-thumb portrait game for Android and the browser. Hold and drag to aim a lantern that
 pours light up a causeway; gates multiply the stream into a flood (up to ×50, and ÷20 waits for the careless), and the
 flood brings down the colossal mountain at the causeway's end while the enemy's crowds march down to meet you.
