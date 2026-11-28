@@ -4,10 +4,22 @@ in vec4 vStroke;
 in vec4 vP0;
 in vec4 vP1;
 uniform sampler2D uAtlas;
+// pack A3's images (Renderer::setUiImage): 0 the logo, 1 the icons, 2 the stamps, 3 the paper (sRGB bytes, as the UI's colours)
+uniform sampler2D uImg0;
+uniform sampler2D uImg1;
+uniform sampler2D uImg2;
+uniform sampler2D uImg3;
 uniform float uSpread;    // atlas px
 uniform float uOpacity;
 layout(location = 0) out vec4 oColor;
 void main() {
+    if (vP0.x > 2.5) {  // an image: p1.w the texture, p1.z > 0.5 a colour image (else grey coverage tinted by the fill)
+        float slot = vP1.w;
+        vec4 t = slot < 0.5 ? texture(uImg0, vUV) : (slot < 1.5 ? texture(uImg1, vUV) : (slot < 2.5 ? texture(uImg2, vUV) : texture(uImg3, vUV)));
+        vec4 o = vP1.z > 0.5 ? vec4(t.rgb * t.a, t.a) * vFill.a : vec4(vFill.rgb, 1.0) * (t.r * vFill.a);
+        oColor = o * uOpacity;
+        return;
+    }
     float d;  // pixels, positive inside
     if (vP0.x < 0.5) {
         float s = texture(uAtlas, vUV).r;

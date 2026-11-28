@@ -4,838 +4,1106 @@
 #include <cstdio>
 #include <cstring>
 
+#include "core/log.h"
 #include "core/tuning.h"
 
 namespace g2 {
 
+using namespace sim;
+
 namespace {
 
-inline int tierOf(i32 p) { return p >= 64 ? 3 : p >= 16 ? 2 : p >= 4 ? 1 : 0; }
-
-// A smooth pseudo-noise in [-1, 1] for the camera's shake.
-inline float wobble(float t, float seed) {
-    return 0.6f * std::sin(t * 13.1f + seed) + 0.4f * std::sin(t * 29.7f + seed * 2.3f);
+inline V3 rgb(u32 c) { return {float((c >> 16) & 255) / 255.0f, float((c >> 8) & 255) / 255.0f, float(c & 255) / 255.0f}; }
+inline V3 lin(V3 c) { return {c.x * c.x, c.y * c.y, c.z * c.z}; }
+inline float frand(u32& s) {
+    s = s * 1664525u + 1013904223u;
+    return float(s >> 8) / 16777216.0f;
 }
+u32 g_seed = 0x2545F491u;
+inline float rr(float a, float b) { return a + (b - a) * frand(g_seed); }
 
-void formatThousands(int v, char* buf, int n) {
-    char tmp[32];
-    std::snprintf(tmp, sizeof tmp, "%d", v < 0 ? 0 : v);
-    const int len = int(std::strlen(tmp));
-    int o = 0;
-    for (int i = 0; i < len && o < n - 1; ++i) {
-        buf[o++] = tmp[i];
-        const int rest = len - 1 - i;
-        if (rest > 0 && rest % 3 == 0 && o < n - 1) buf[o++] = ',';
+// A shot's look by its kind (LOOK_AND_SOUND 4.3): colour (linear, past one glows), size, the shader's kind.
+void shotLook(int kind, V3 flood, V3& col, float& size, float& shape) {
+    shape = 0;
+    switch (kind) {
+        case kUCannon: col = {2.0f, 0.9f, 0.3f}, size = 0.42f, shape = 1; break;
+        case kUTungsten: col = {1.2f, 1.6f, 2.2f}, size = 0.2f, shape = 2; break;
+        case kUFrostLance: col = {0.6f, 1.6f, 2.4f}, size = 0.24f, shape = 2; break;
+        case kUScatter: col = {2.0f, 1.6f, 0.6f}, size = 0.14f, shape = 4; break;
+        case kUAcid: col = {0.8f, 2.2f, 0.4f}, size = 0.26f, shape = 1; break;
+        case kUGlaive: col = {1.8f, 1.9f, 2.2f}, size = 0.36f, shape = 1; break;
+        case kUArc: col = {0.8f, 1.6f, 3.0f}, size = 0.28f, shape = 4; break;
+        case kURocket: col = {2.4f, 1.1f, 0.4f}, size = 0.26f, shape = 2; break;
+        case kUSaw: col = {1.6f, 1.7f, 1.9f}, size = 0.4f, shape = 1; break;
+        case kUMortar: col = {2.0f, 0.8f, 0.3f}, size = 0.3f, shape = 1; break;
+        case kUPlasma: col = {1.6f, 0.6f, 2.6f}, size = 0.7f, shape = 1; break;
+        case kUPrism: col = {1.5f, 1.0f, 2.2f}, size = 0.22f, shape = 4; break;
+        default: col = flood * 1.6f, size = 0.26f; break;
     }
-    buf[o] = 0;
 }
 
-// Punch: 1 -> 1.22 -> 1 over 160 ms (GAME_DESIGN 10); p runs 1 -> 0.
-inline float punchScale(float p) {
-    if (p <= 0) return 1.0f;
-    const float t = 1.0f - p;  // 0..1
-    return t < 0.35f ? 1.0f + 0.22f * (t / 0.35f) : 1.0f + 0.22f * (1.0f - (t - 0.35f) / 0.65f);
+void formatShort(long long v, char* buf, int n) {
+    const double a = double(v < 0 ? -v : v);
+    const char* sign = v < 0 ? "-" : "";
+    if (a < 10000) std::snprintf(buf, size_t(n), "%s%lld", sign, (long long)a);
+    else if (a < 1e6) std::snprintf(buf, size_t(n), "%s%.3gK", sign, a / 1e3);
+    else if (a < 1e9) std::snprintf(buf, size_t(n), "%s%.3gM", sign, a / 1e6);
+    else if (a < 1e12) std::snprintf(buf, size_t(n), "%s%.3gB", sign, a / 1e9);
+    else std::snprintf(buf, size_t(n), "%s%.3gT", sign, a / 1e12);
+}
+
+u32 gateColor(int kind) {
+    switch (kind) {
+        case kGDiv: return 0xFF5A80;
+        case kGHeavy: return 0xFFC840;
+        case kGReservoir: return 0x70FF90;
+        case kGMystery: return 0xC080FF;
+        default: return 0x60F0FF;
+    }
 }
 
 }  // namespace
 
-// GOLDEN GATE's gate while it lasts, or -1.
-int goldenGate(const sim::World& w) {
-    for (int k = 0; k < w.def.twistCount; ++k)
-        if (w.def.twists[k].type == sim::kTwistGoldenGate && w.twistStart[k] >= 0 && float(w.tickCount - w.twistStart[k]) * sim::kTick < tune.goldenSeconds)
-            return w.def.twists[k].param;
-    return -1;
-}
+void formatShortExt(long long v, char* buf, int n) { formatShort(v, buf, n); }
 
-const char* gateLabel(const sim::Gate& g, char* buf, int n, int k) {
-    std::snprintf(buf, size_t(n), "%s%d", g.kind == sim::kGateMul ? "\xC3\x97" : "\xC3\xB7", k > 0 ? k : int(g.k));
-    return buf;
-}
-
-
-void View::init(const ViewEnv& env) {
-    env_ = env;
-    clearParticles();
-}
-
-void View::resize(const ViewEnv& env) {
-    env_ = env;
-    cam.fit(def.len, env.w, env.h, env.safe, env.dp);
-}
-
-void View::setLevel(const sim::LevelDef& d, int worldOverride, int paletteAlt) {
-    def = d;
-    skyWorld = worldOverride > 0 ? worldOverride : d.world;
-    wp = &worldPaletteAlt(skyWorld, paletteAlt);
-    gp = &gamePalette();
-    cam.fit(def.len, env_.w, env_.h, env_.safe, env_.dp);
-    followX_ = followV_ = 0;
-    trauma = coreFlash = tidePunch = 0;
-    bannerTime = 0;
-    bannerMark = 0;
-    spireFlash_ = spirePunch_ = 0;
-    cheer = brighten = desaturate = gloomCheer = 0;
-    timeScale = 1;
-    for (int i = 0; i < sim::kMaxGates; ++i) gateFlash_[i] = gatePunch_[i] = 0;
-    for (int i = 0; i < sim::kMaxBarriers; ++i) barrierShake_[i] = barrierPunch_[i] = 0;
-    for (int i = 0; i < sim::kMaxGeodes; ++i) {
-        geodePunch_[i] = geodeFlash_[i] = plateShake_[i] = geodeEndT_[i] = 0;
-        geodePunchAt_[i] = -1;
-        geodeEnd_[i] = 0;
+// ---- models ------------------------------------------------------------------------------------------------------
+bool View::initGraphics(Renderer& r) {
+    const double t0 = 0;
+    (void)t0;
+    lantern_ = r.addMesh(buildLantern());
+    lintel_ = r.addMesh(buildGateFrame(0, -1));
+    barrier_ = r.addMesh(buildBarrier());
+    snuffer_ = r.addMesh(buildSnuffer());
+    ring_ = r.addMesh(buildRing());
+    mine_ = r.addMesh(buildMine());
+    spikes_ = r.addMesh(buildSpikes());
+    for (int k = 0; k < kGateKinds; ++k) post_[k] = r.addMesh(buildGateFrame(k, 1.0f));
+    for (int k = 0; k < 6; ++k) geode_[k] = r.addMesh(buildGeode(k));
+    for (int u = 0; u < kUCount; ++u) {
+        barrel_[u] = tower_[u] = ally_[u] = ammo_[u] = -1;
+        const int fam = kUpgrades[u].family;
+        if (u == 0) continue;
+        if (fam == kFamBarrel) barrel_[u] = r.addMesh(buildBarrel(u));
+        if (fam == kFamTower && u != kUMinefield && u != kUSpikes) tower_[u] = r.addMesh(buildTower(u));
+        if (fam == kFamAlly) ally_[u] = r.addMesh(buildAlly(u, allyRig_[u]));
+        if (u == kUCannon || u == kUSaw || u == kUGlaive || u == kURocket || u == kUMortar || u == kUPlasma) ammo_[u] = r.addMesh(buildAmmo(u));
     }
-    for (float& p : lanternPop_) p = 0;
-    wardRing_ = barrelRing_ = 0;
-    kindleT_ = -1;
-    kindleRow_ = 0;
-    eclipse_ = 0;
-    twinDown_[0] = twinDown_[1] = false;
-    pipsLit_ = float(d.coreHealth);
-    for (Flash& f : flashes_) f.life = 0;
-    clearParticles();
+    globalMeshes_ = r.meshCount();
+    for (auto& c : creature_) c[0] = c[1] = -1;
+    for (int& p : part_) p = -1;
+    for (int& m : mountain_) m = -1;
+    world = -1;
+    ready_ = true;
+    G2_LOG("view: %d shared models", globalMeshes_);
+    return lantern_ >= 0;
 }
 
-void View::clearParticles() {
-    for (ParticleInstance& p : particles_) {
-        std::memset(&p, 0, sizeof p);
-        p.t0 = -1000.0f;
-        p.life = 0.001f;
-    }
-    particleHead_ = 0;
+void View::ensureCreature(Renderer& r, int kind) {
+    if (kind <= 0 || kind >= kEKindsTotal || creature_[kind][0] >= 0) return;
+    Rig rig;
+    creature_[kind][0] = r.addMesh(buildCreature(kind, maxv(0, world), 0, rig));
+    rig_[kind] = rig;
+    Rig rig2;
+    creature_[kind][1] = r.addMesh(buildCreature(kind, maxv(0, world), 1, rig2));
 }
+
+void View::loadLevel(Renderer& r, const LevelDef& d) {
+    if (!ready_) initGraphics(r);
+    if (d.world != world) {
+        r.truncateMeshes(globalMeshes_);
+        for (auto& c : creature_) c[0] = c[1] = -1;
+        for (int& p : part_) p = -1;
+        for (int& m : mountain_) m = -1;
+        world = d.world;
+        bumper_ = r.addMesh(buildBumper(world));
+        for (int k = 0; k < 3; ++k) prop_[k] = r.addMesh(buildProp(world, k));
+        for (int k = 0; k < 5; ++k) {
+            const int pt = kMountains[kWorldDefs[world].mountains[k]].partType;
+            if (pt && part_[pt] < 0) part_[pt] = r.addMesh(buildPart(pt, world));
+        }
+        for (int k = 0; k < 5; ++k) ensureCreature(r, kWorldDefs[world].enemies[k]);
+    }
+    ensureCreature(r, kEGloom);
+    ensureCreature(r, kEReflected);
+    for (int w = 0; w < d.waveCount; ++w) {
+        const int k = d.waves[w].kind;
+        ensureCreature(r, k);
+        if (k == kESnowball) ensureCreature(r, kEMite);
+        if (k == kESporeMother) ensureCreature(r, kESporeling);
+        if (k == kEGlassGolem) ensureCreature(r, kEShard);
+        if (k == kEMirageCaster) ensureCreature(r, kEIllusion);
+        if (k == kEJelly) ensureCreature(r, kEJelly);
+    }
+    for (int k = 0; k < 4; ++k) {  // kinds the mountain sends of its own
+        const MountainDef& M = kMountains[d.mountain];
+        for (int q = 0; q < 3; ++q)
+            if (M.moves[q].type == kMvSwarm || M.moves[q].type == kMvDocks) ensureCreature(r, M.moves[q].type == kMvDocks ? kEStormBat : int(M.moves[q].p[0]));
+        for (int q = 0; q < 2; ++q) {
+            const MoveDef& a = M.adds[k][q];
+            if (a.type == kMvSwarm) ensureCreature(r, int(a.p[0]));
+            if (a.type == kMvDocks) ensureCreature(r, kEStormBat), ensureCreature(r, kESkyBarge);
+        }
+        if (M.moves[0].type == kMvDocks) ensureCreature(r, kESkyBarge);
+    }
+    for (int k = 0; k < d.poolCount; ++k) (void)k;
+    if (d.mountain >= 1 && d.mountain <= 50 && mountain_[d.mountain] < 0) {
+        const MeshCpu m = buildMountain(d.mountain, world);
+        mountain_[d.mountain] = r.addMesh(m);
+        chunkCentre_[d.mountain] = m.chunkCentre;
+        const int pt = kMountains[d.mountain].partType;
+        if (pt && part_[pt] < 0) part_[pt] = r.addMesh(buildPart(pt, world));
+    }
+    levelMountain_ = d.mountain;
+    r.setLane(d.len);
+}
+
+// ---- state -------------------------------------------------------------------------------------------------------
+void View::reset(const World& w, const Layout& L, int tier) {
+    tier_ = tier;
+    cam.fit(w.def.len, L.w, L.h, L.safe, L.dp);
+    for (FxInst& f : fx_) f = FxInst{}, f.vel[3] = 0.0001f, f.origin[3] = -1000;
+    fxHead_ = 0;
+    fxDirty_ = true;
+    for (Number& n : nums_) n.t = 99;
+    for (Beam& b : beams_) b.t = 99, b.life = 0;
+    for (float& f : gateFlash_) f = 0;
+    for (float& f : enemyFlash_) f = 0;
+    for (float& f : towerRise_) f = 0;
+    for (int c = 0; c < 48; ++c) chunk_[c] = Chunk{};
+    // which threshold breaks which chunk: the outermost and highest first
+    const std::vector<V3>& cc = chunkCentre_[clampv(w.def.mountain, 0, 50)];
+    int order[48];
+    float score[48];
+    const int n = minv(48, int(cc.size()));
+    for (int c = 0; c < n; ++c) {
+        order[c] = c;
+        score[c] = cc[c].y * 0.6f + std::fabs(cc[c].x) * 0.8f - cc[c].z * 0.3f;
+    }
+    for (int a = 1; a < n; ++a)
+        for (int b = a; b > 0 && score[order[b]] > score[order[b - 1]]; --b) {
+            const int t = order[b];
+            order[b] = order[b - 1];
+            order[b - 1] = t;
+        }
+    for (int k = 0; k < n; ++k) chunk_[order[k]].stage = k < 6 ? 1 : k < 12 ? 2 : k < 18 ? 3 : 4;
+    stageShown_ = 0;
+    crackGlow_ = 0;
+    fallT_ = -1;
+    dawn = 0;
+    sceneFlash = 0;
+    trauma_ = 0;
+    timeScale_ = 1;
+    slowLeft_ = 0;
+    follow_ = 0;
+    upgradePunch_ = 0;
+}
+
+void View::resize(const Layout& L) { cam.fit(cam.len, L.w, L.h, L.safe, L.dp); }
 
 int View::particlesAlive() const {
     int n = 0;
-    for (const ParticleInstance& p : particles_)
-        if (float(time) - p.t0 < p.life) ++n;
+    for (const FxInst& f : fx_) n += (t_ - f.origin[3] < f.vel[3]) ? 1 : 0;
     return n;
 }
 
-void View::spawn(V3 p, V3 v, V3 color, float alpha, float size, float life, int kind, float spin) {
-    if (spawnedThisFrame_ >= int(tune.particleBudget)) return;  // dropped, never queued
-    ++spawnedThisFrame_;
-    ParticleInstance& q = particles_[particleHead_];
-    particleHead_ = (particleHead_ + 1) % kParticles;
-    q.ox = p.x;
-    q.oy = p.y;
-    q.oz = p.z;
-    q.t0 = float(time);
-    q.vx = v.x;
-    q.vy = v.y;
-    q.vz = v.z;
-    q.life = life;
-    q.r = u8(clampv(color.x, 0.0f, 1.0f) * 255.0f);
-    q.g = u8(clampv(color.y, 0.0f, 1.0f) * 255.0f);
-    q.b = u8(clampv(color.z, 0.0f, 1.0f) * 255.0f);
-    q.a = u8(clampv(alpha, 0.0f, 1.0f) * 255.0f);
-    q.size = size;
-    q.kind = float(kind);
-    q.seed = float((particleHead_ * 37) % 100) * 0.0628f;
-    q.spin = spin;
+void View::spawn(V3 p, V3 v, V3 col, float a, float size, int kind, float life, float grow, float drag) {
+    FxInst& f = fx_[fxHead_];
+    fxHead_ = (fxHead_ + 1) % kFx;
+    f.origin[0] = p.x, f.origin[1] = p.y, f.origin[2] = p.z, f.origin[3] = std::fmod(t_, 1000.0f);
+    f.vel[0] = v.x, f.vel[1] = v.y, f.vel[2] = v.z, f.vel[3] = life;
+    f.col[0] = col.x, f.col[1] = col.y, f.col[2] = col.z, f.col[3] = a;
+    f.shape[0] = size, f.shape[1] = float(kind), f.shape[2] = grow, f.shape[3] = drag;
+    fxDirty_ = true;
 }
 
-void View::onTick(const sim::World& w) {
-    const float t = float(time);
-    // Deterministic-enough variety for effects: hash of the tick.
-    u32 h = u32(w.tickCount) * 2654435761u;
-    auto rnd = [&h]() {
-        h ^= h << 13;
-        h ^= h >> 17;
-        h ^= h << 5;
-        return float(h & 0xFFFF) / 65535.0f;
-    };
-    int clashFx = 0;
-    for (int e = 0; e < w.eventCount; ++e) {
-        const sim::Event& ev = w.events[e];
-        switch (ev.type) {
-            case sim::kEvFire:
-                lastShot_ = time;
-                for (int k = 0; k < maxv(1, ev.a); ++k)  // at each lens
-                    spawn(V3(w.lanternX(k), 1.42f, sim::kMuzzleZ + 0.05f), V3(0, 0, 0), gp->wispLight, 0.75f, k ? 0.3f : 0.42f, 0.12f, 4);
+void View::burst(V3 p, int n, V3 col, float speed, float size, int kind, float life, float up) {
+    if (tier_ == 0) n = (n + 1) / 2;
+    for (int i = 0; i < n; ++i) {
+        const float a = rr(0, 6.2831853f), e = rr(-0.3f, 1.0f);
+        const float sp = speed * rr(0.4f, 1.0f);
+        const V3 v{std::cos(a) * sp, (up + e * 0.6f) * sp, std::sin(a) * sp};
+        spawn(p, v, col, 1.0f, size * rr(0.6f, 1.2f), kind, life * rr(0.6f, 1.2f), 0, 2.5f);
+    }
+}
+
+void View::number(V3 p, long long v, u32 color, float size) {
+    Number& n = nums_[numHead_];
+    numHead_ = (numHead_ + 1) % 48;
+    n = Number{p.x, p.y, p.z, 0, v, color, size};
+}
+
+void View::breakChunks(int stage) {
+    for (int c = 0; c < 48; ++c) {
+        Chunk& k = chunk_[c];
+        if (k.broken || k.stage > stage || k.stage == 0) continue;
+        k.broken = true;
+        const float out = rr(-1, 1);
+        k.vel = {out * 5.0f, rr(2, 7), rr(-7, -2)};
+        k.axis = normalize(V3{rr(-1, 1), rr(-1, 1), rr(-1, 1)});
+        k.spin = rr(1.5f, 4.0f) * (out > 0 ? 1.0f : -1.0f);
+    }
+}
+
+void View::onTick(const World& w) {
+    const WorldLook& L = worldLook(clampv(w.def.world, 0, kWorlds - 1));
+    const V3 flood = L.flood;
+    const V3 gloom = L.gloom;
+    const float face = w.m.faceZ;
+    for (int i = 0; i < w.eventCount; ++i) {
+        const Event& e = w.events[i];
+        const V3 at{e.x, 0.6f, e.z};
+        switch (e.type) {
+            case kEvBarrelFire:
+                spawn({w.launcherX, 1.4f, 1.0f}, {0, 1.0f, 3.0f}, flood * 2.0f, 1, 0.45f, 0, 0.12f);
+                if (e.a == kUCannon || e.a == kUMortar) spawn({w.launcherX, 1.5f, 1.2f}, {rr(-0.4f, 0.4f), 1.2f, 1.0f}, {0.5f, 0.45f, 0.45f}, 0.6f, 0.35f, 2, 0.9f, 1.8f, 1.5f);
                 break;
-            case sim::kEvGeodeAppear:
-                geodeEnd_[ev.a] = 0;
-                geodeFlash_[ev.a] = 1.0f;
-                for (int k = 0; k < 8; ++k)
-                    spawn(V3(ev.x + (rnd() - 0.5f) * 1.6f, 1.0f + rnd() * 1.4f, ev.z), V3((rnd() - 0.5f) * 1.5f, 1 + rnd() * 1.5f, 0), gp->good, 0.9f, 0.14f,
-                          0.5f, 0);
-                break;
-            case sim::kEvGeodeHit:
-                if (time - geodePunchAt_[ev.a] >= 0.08) {  // the number punches at most every 80 ms; it counts down every tick
-                    geodePunch_[ev.a] = 1.0f;
-                    geodePunchAt_[ev.a] = time;
-                    spawn(V3(ev.x + (rnd() - 0.5f) * 1.2f, 1.2f + rnd() * 0.6f, ev.z - 0.6f), V3((rnd() - 0.5f) * 3, 2 + rnd() * 2, -1.5f),
-                          rnd() < 0.5f ? gp->good : V3(0.8f, 1.0f, 0.98f), 1.0f, 0.15f, 0.45f, 2, (rnd() - 0.5f) * 10);
+            case kEvGatePass: {
+                if (e.a >= 0 && e.a < kMaxGates) gateFlash_[e.a] = minv(1.0f, gateFlash_[e.a] + 0.5f);
+                const bool big = e.v >= 20;
+                if (big || (w.tickCount % 3) == 0) {
+                    burst({e.x, 0.9f, e.z}, big ? 14 : 4, lin(rgb(0x60F0FF)) * 2.0f, big ? 6.0f : 3.0f, 0.18f, 0, 0.5f, 0.3f);
                 }
-                geodeFlash_[ev.a] = minv(1.0f, geodeFlash_[ev.a] + 0.35f);
-                break;
-            case sim::kEvPlateHit:
-                plateShake_[ev.a] = 1.0f;
-                if (rnd() < 0.5f)
-                    spawn(V3(ev.x + (rnd() - 0.5f) * 2.5f, 1.0f, ev.z - 0.3f), V3((rnd() - 0.5f) * 3, 2.5f, -1.5f), V3(0.45f, 0.28f, 0.78f), 1.0f, 0.16f,
-                          0.5f, 2, 8.0f);
-                break;
-            case sim::kEvPlateBreak:
-                for (int k = 0; k < 16; ++k)
-                    spawn(V3(ev.x + (rnd() - 0.5f) * 3.0f, 0.4f + rnd() * 1.0f, ev.z), V3((rnd() - 0.5f) * 5, 2 + rnd() * 4, (rnd() - 0.6f) * 4),
-                          k & 1 ? V3(0.46f, 0.28f, 0.78f) : V3(0.7f, 0.45f, 0.95f), 1.0f, 0.2f, 0.8f, 2, (rnd() - 0.5f) * 12);
-                spawn(V3(ev.x, 0.05f, ev.z), V3(0, 0, 0), gp->crack, 0.8f, 2.0f, 0.4f, 4);
-                trauma = minv(1.0f, trauma + 0.1f);
-                break;
-            case sim::kEvGeodeOpen: {
-                geodeEnd_[ev.a] = 1;
-                geodeEndT_[ev.a] = 0;
-                geodeEndX_[ev.a] = ev.x;
-                geodeEndZ_[ev.a] = ev.z;
-                for (int k = 0; k < 20; ++k)  // the shell bursts into twenty shards
-                    spawn(V3(ev.x + (rnd() - 0.5f) * 1.2f, 1.0f + rnd() * 0.9f, ev.z + (rnd() - 0.5f) * 1.2f),
-                          V3((rnd() - 0.5f) * 7, 2 + rnd() * 5, (rnd() - 0.5f) * 6), k % 3 == 0 ? hexColor(0xFFD25A) : (k % 3 == 1 ? gp->good : V3(0.85f, 1, 1)),
-                          1.0f, 0.2f + rnd() * 0.12f, 0.9f, 2, (rnd() - 0.5f) * 14);
-                spawn(V3(ev.x, 1.4f, ev.z), V3(0, 0, 0), V3(1, 0.95f, 0.8f), 0.9f, 1.6f, 0.25f, 4);
-                Flash& f = flashes_[flashHead_];
-                flashHead_ = (flashHead_ + 1) % kFlashes;
-                f = {ev.x, ev.z, 2.2f, t, 0.4f, hexColor(0xFFD25A), 0.55f};
-                trauma = minv(1.0f, trauma + 0.12f);
-                break;
-            }
-            case sim::kEvGeodeLost:
-                geodeEnd_[ev.a] = ev.b ? 3 : 2;
-                geodeEndT_[ev.a] = 0;
-                geodeEndX_[ev.a] = ev.x;
-                geodeEndZ_[ev.a] = ev.z;
-                break;
-            case sim::kEvBoon:
-                if (ev.a == sim::kBoonLantern) {
-                    lanternPop_[clampv(ev.b - 1, 0, 2)] = 1.0f;
-                } else if (ev.a == sim::kBoonQuicken || ev.a == sim::kBoonBright) {
-                    barrelRing_ = 1.0f;
-                } else if (ev.a == sim::kBoonWard) {
-                    wardRing_ = 1.0f;
-                    trauma = minv(1.0f, trauma + 0.15f);
-                } else if (ev.a == sim::kBoonKindle) {
-                    kindleT_ = 0;  // the labels count up, row by row up the lane
-                    kindleRow_ = 0;
-                } else if (ev.a == sim::kBoonComet) {
-                    trauma = minv(1.0f, trauma + 0.2f);
-                }
-                break;
-            case sim::kEvGateMul: {
-                const int g = ev.a;
-                gateFlash_[g] = 1.0f;
-                if (gatePunch_[g] < 0.5f) gatePunch_[g] = 1.0f;
-                const sim::Gate& G = def.gates[g];
-                const int sparks = minv(6, 3 + ev.b);  // 4 to 6
-                for (int k = 0; k < sparks; ++k)
-                    spawn(V3(ev.x + (rnd() - 0.5f) * 0.8f, 0.5f + rnd() * 0.8f, G.z), V3((rnd() - 0.5f) * 3, 1.5f + rnd() * 2, (rnd() - 0.3f) * 2),
-                          k & 1 ? gp->good : gp->wispLight, 0.9f, 0.16f, 0.45f, 0);
-                break;
-            }
-            case sim::kEvGateDiv: {
-                gateFlash_[ev.a] = 1.0f;
-                if (ev.b > 0) {
-                    spawn(V3(ev.x, 0.4f, def.gates[ev.a].z), V3(0, 0.8f, 0.3f), lerp(gp->bad, V3(0.6f, 0.6f, 0.65f), 0.5f), 0.55f, 0.35f,
-                          0.5f, 1);
+                if (big && (w.tickCount % 12) == 0) {
+                    spawn({e.x, 0.05f, e.z}, {0, 0, 0}, lin(rgb(0x60F0FF)) * 2.0f, 1, 2.6f, 4, 0.45f, 0.8f);
+                    kick(0.05f);
                 }
                 break;
             }
-            case sim::kEvClash: {
-                if (++clashFx > 6) break;
-                for (int k = 0; k < 6; ++k)
-                    spawn(V3(ev.x, 0.45f, ev.z), V3((rnd() - 0.5f) * 4, 1.2f + rnd() * 2.5f, (rnd() - 0.5f) * 3),
-                          k % 2 == 0 ? gp->wispLight : gp->gloomEye, 0.95f, 0.16f + rnd() * 0.1f, 0.4f, 0);  // gold and rose
-                Flash& f = flashes_[flashHead_];
-                flashHead_ = (flashHead_ + 1) % kFlashes;
-                f = {ev.x, ev.z, 1.1f, t, 0.25f, V3(1.0f, 0.85f, 0.75f), 0.3f};
+            case kEvGateDiv:
+                if (e.b > 0) burst({e.x, 0.8f, e.z}, 3, {0.6f, 0.15f, 0.25f}, 2.0f, 0.12f, 6, 0.6f);
+                if (e.a >= 0 && e.a < kMaxGates) gateFlash_[e.a] = minv(1.0f, gateFlash_[e.a] + 0.2f);
+                break;
+            case kEvGateReveal:
+            case kEvGateChange:
+                burst({e.x, 1.2f, e.z}, 16, e.type == kEvGateReveal ? V3{1.4f, 0.8f, 2.2f} : V3{1.8f, 0.4f, 0.6f}, 4.0f, 0.2f, 0, 0.6f);
+                if (e.a >= 0 && e.a < kMaxGates) gateFlash_[e.a] = 1;
+                break;
+            case kEvReservoir:
+                if ((w.tickCount % 2) == 0) spawn({e.x + rr(-0.6f, 0.6f), 0.8f, e.z}, {0, 2.0f, 3.0f}, {0.4f, 2.0f, 0.6f}, 1, 0.2f, 0, 0.5f);
+                break;
+            case kEvHit: {
+                V3 c = gloom * 1.5f;
+                int n = 2;
+                if (e.b == 1) c = {2.0f, 2.0f, 2.4f}, n = 4;           // armour pings
+                else if (e.b == 2) c = {0.6f, 1.6f, 2.2f}, n = 3;      // shield
+                else if (e.b == 3) c = {1.2f, 0.3f, 2.4f};             // null
+                else if (e.b == 4) c = {0.4f, 2.0f, 0.5f};             // absorbed
+                else if (e.b == 5) c = {2.2f, 2.2f, 2.4f}, n = 3;      // reflected
+                else if (e.b == 6) c = {2.0f, 1.8f, 2.2f};             // bubble
+                burst({e.x, 0.7f, e.z}, n, c, 3.5f, 0.1f, 1, 0.35f, 0.4f);
                 break;
             }
-            case sim::kEvBarrierHit: {
-                barrierShake_[ev.a] = 1.0f;
-                barrierPunch_[ev.a] = 1.0f;
-                spawn(V3(ev.x + (rnd() - 0.5f) * 2.5f, 1.0f, ev.z - 0.3f), V3((rnd() - 0.5f) * 3, 2.5f, -1.5f), V3(0.45f, 0.28f, 0.78f),
-                      1.0f, 0.18f, 0.6f, 2, 8.0f);
-                break;
-            }
-            case sim::kEvBarrierBreak: {
-                const sim::Barrier& B = def.barriers[ev.a];
-                for (int k = 0; k < 20; ++k)
-                    spawn(V3(B.x0 + rnd() * (B.x1 - B.x0), 0.4f + rnd() * 1.4f, B.z), V3((rnd() - 0.5f) * 5, 2 + rnd() * 4, (rnd() - 0.6f) * 4),
-                          k & 1 ? V3(0.46f, 0.28f, 0.78f) : V3(0.7f, 0.45f, 0.95f), 1.0f, 0.22f, 0.9f, 2, (rnd() - 0.5f) * 12);
-                spawn(V3((B.x0 + B.x1) * 0.5f, 0.05f, B.z), V3(0, 0, 0), gp->crack, 0.8f, 2.5f, 0.5f, 4);
-                trauma = minv(1.0f, trauma + 0.15f);
-                break;
-            }
-            case sim::kEvSnuffed: {
-                spawn(V3(ev.x, 0.45f, ev.z), V3(0, 0.6f, 0), V3(0.55f, 0.5f, 0.6f), 0.5f, 0.3f, 0.45f, 1);
-                int best = -1;
-                float bd = 1e9f;
-                for (int s = 0; s < def.snufferCount; ++s) {
-                    const float dx = w.snufferX[s] - ev.x, dz = def.snuffers[s].z - ev.z, d = dx * dx + dz * dz;
-                    if (d < bd) bd = d, best = s;
+            case kEvKill: {
+                const EnemyDef& D = kEnemies[clampv(e.a, 0, kEKindsTotal - 1)];
+                const bool big = (D.traits & kTBig) != 0;
+                burst({e.x, 0.7f, e.z}, big ? 26 : 6, gloom * 1.8f, big ? 5.0f : 3.0f, big ? 0.3f : 0.18f, 0, big ? 0.9f : 0.5f);
+                burst({e.x, 0.6f, e.z}, big ? 10 : 2, {0.18f, 0.12f, 0.22f}, 2.0f, big ? 0.6f : 0.3f, 2, 1.2f, 0.6f);
+                if (big) {
+                    spawn({e.x, 0.05f, e.z}, {0, 0, 0}, gloom * 2.0f, 1, 3.0f, 4, 0.5f, 0.6f);
+                    kick(0.25f);
+                    number({e.x, 2.2f, e.z}, e.v, 0xFFE070, 1.0f);
                 }
-                if (best >= 0) snufferFlare_[best] = 1.0f;
                 break;
             }
-            case sim::kEvBruteDown:
-                for (int k = 0; k < 16; ++k)
-                    spawn(V3(ev.x, 0.7f, ev.z), V3((rnd() - 0.5f) * 7, 1 + rnd() * 4, (rnd() - 0.5f) * 6), k & 1 ? gp->gloomEye : gp->gloomLight,
-                          1.0f, 0.22f, 0.6f, 0);
-                spawn(V3(ev.x, 0.05f, ev.z), V3(0, 0, 0), gp->gloomEye, 0.8f, 1.8f, 0.45f, 4);
-                trauma = minv(1.0f, trauma + 0.1f);
-                break;
-            case sim::kEvSpireHit: {
-                spireFlash_ = minv(1.0f, spireFlash_ + 0.12f + float(ev.a) * 0.002f);
-                if (spirePunch_ < 0.4f) spirePunch_ = 1.0f;
-                for (int k = 0; k < minv(4, 1 + ev.a / 8); ++k)
-                    spawn(V3(ev.x + (rnd() - 0.5f) * 2, 0.6f + rnd() * 2.5f, def.len + 0.2f), V3((rnd() - 0.5f) * 3, 1 + rnd() * 2, -1.5f - rnd()),
-                          k & 1 ? gp->crack : V3(1, 0.95f, 0.85f), 0.9f, 0.2f, 0.5f, 0);
+            case kEvSplash: {
+                const float r = float(e.b) / 100.0f;
+                V3 c{2.4f, 1.0f, 0.3f};
+                if (e.a == kUAcid) c = {0.6f, 2.2f, 0.4f};
+                if (e.a == kUBlastCore) c = gloom * 2.0f + V3{0.5f, 0.5f, 0.2f};
+                if (e.a == kUPlasma) c = {1.6f, 0.5f, 2.6f};
+                spawn({e.x, 0.05f, e.z}, {0, 0, 0}, c, 1, r * 1.1f, 4, 0.35f, 0.5f);
+                burst({e.x, 0.6f, e.z}, 8, c, 3.0f + r * 2.0f, 0.22f, 0, 0.45f);
+                burst({e.x, 0.5f, e.z}, 3, {0.25f, 0.22f, 0.25f}, 1.5f, 0.5f, 2, 1.0f, 0.5f);
                 break;
             }
-            case sim::kEvSpireStage:
-                trauma = minv(1.0f, trauma + 0.3f);
-                for (int k = 0; k < 10; ++k)
-                    spawn(V3((rnd() - 0.5f) * 3, 1 + rnd() * 4, def.len + 0.6f), V3((rnd() - 0.5f) * 4, 2 + rnd() * 3, -2 - rnd() * 2),
-                          gp->spireLight, 1.0f, 0.25f, 0.9f, 2, (rnd() - 0.5f) * 10);
-                break;
-            case sim::kEvCoreHit:
-                coreFlash = 1.0f;
-                trauma = minv(1.0f, trauma + 0.5f);
-                spawn(V3(ev.x, 0.5f, 0.6f), V3(0, 1.2f, 0), V3(0.75f, 0.45f, 0.65f), 0.7f, 0.6f, 0.6f, 1);
-                break;
-            case sim::kEvTideMark:
-                tidePunch = 1.0f;
-                bannerMark = ev.a;
-                bannerTime = 0.9f;
-                break;
-            case sim::kEvWin: {
-                // The goal shatters where it is: the spire, the last twin, the colossus (a hundred shards); a festival's
-                // lantern throws gold; dawn is the grade's brightening alone.
-                if (def.kind == sim::kHoldout) break;
-                float cx = 0, cz = def.len + 1.4f - 0.5f, wide = 4.5f;
-                int shards = def.boss ? 100 : 60;
-                if (def.kind == sim::kColossus) cx = w.colossusX, cz = w.colossusZ, shards = 100, wide = 3.6f;
-                if (def.kind == sim::kTwins) cx = w.spire2 <= 0 && !twinDown_[1] ? tune.twinX : -tune.twinX, wide = 3.0f;
-                const V3 gold = hexColor(0xFFD25A);
-                for (int k = 0; k < shards; ++k)
-                    spawn(V3(cx + (rnd() - 0.5f) * wide, 0.3f + rnd() * 6.0f, cz), V3((rnd() - 0.5f) * 9, 2 + rnd() * 7, -2 - rnd() * 6),
-                          def.kind == sim::kFestival ? gold : k % 3 == 0 ? gp->crack : (k % 3 == 1 ? gp->spireLight : V3(1, 0.85f, 0.95f)),
-                          1.0f, 0.25f + rnd() * 0.25f, 1.6f, 2, (rnd() - 0.5f) * 14);
-                trauma = minv(1.0f, trauma + (def.boss || def.kind == sim::kColossus ? 0.5f : 0.35f));
-                break;
-            }
-            case sim::kEvColossusStep:  // heavy steps: the camera feels them inside 12 m of the lantern
-                if (ev.z < 12.0f) trauma = minv(1.0f, trauma + 0.1f);
-                for (int k = 0; k < 6; ++k)
-                    spawn(V3(ev.x + (rnd() - 0.5f) * 3, 0.1f, ev.z - 1.2f), V3((rnd() - 0.5f) * 2, 0.6f + rnd(), -rnd()), gp->gloomLight, 0.6f,
-                          0.18f, 0.5f, 0);
-                break;
-            case sim::kEvColossusHit:
-                spireFlash_ = minv(1.0f, spireFlash_ + 0.1f);
-                if (spirePunch_ < 0.4f) spirePunch_ = 1.0f;
-                break;
-            case sim::kEvCubHit:
-                spawn(V3(ev.x + (rnd() - 0.5f), 1.0f + rnd(), ev.z - 1.0f), V3((rnd() - 0.5f) * 2, 1 + rnd(), -1), gp->gloomEye, 0.8f, 0.16f, 0.4f, 0);
-                break;
-            case sim::kEvCubDown:
-                for (int k = 0; k < 24; ++k)
-                    spawn(V3(ev.x + (rnd() - 0.5f) * 2, 0.4f + rnd() * 2, ev.z), V3((rnd() - 0.5f) * 6, 1 + rnd() * 4, (rnd() - 0.5f) * 4),
-                          k & 1 ? gp->gloomEye : gp->gloomLight, 1.0f, 0.22f, 0.7f, 0);
-                trauma = minv(1.0f, trauma + 0.15f);
-                break;
-            case sim::kEvTwist:
-                if (ev.b == sim::kTwistWardWall && ev.a < def.twistCount) {  // the wall rises across the lane
-                    const int b = def.twists[ev.a].param;
-                    if (b < def.barrierCount) {
-                        const sim::Barrier& B = def.barriers[b];
-                        for (int k = 0; k < 30; ++k)
-                            spawn(V3(B.x0 + (B.x1 - B.x0) * rnd(), 0.2f, B.z), V3(0, 2 + rnd() * 3, 0), gp->crack, 0.9f, 0.2f, 0.6f, 0);
-                        barrierShake_[b] = 1.0f;
+            case kEvChain:
+            case kEvBeam: {
+                Beam& b = beams_[beamHead_];
+                beamHead_ = (beamHead_ + 1) % 96;
+                const float y0 = e.a == kUTesla || e.a == kULighthouse ? 1.6f : (e.a == kUAirstrike ? 6.0f : 1.1f);
+                b.a = {e.x, y0, e.z};
+                b.b = {e.x2, e.a == kUAirstrike ? 0.5f : 0.8f, e.z2};
+                b.t = 0;
+                b.kind = e.type == kEvChain ? 1 : 0;
+                b.jitter = e.type == kEvChain ? 0.35f : 0.0f;
+                switch (e.a) {
+                    case kURailgun: b.col = {0.6f, 1.8f, 2.6f}, b.width = 0.18f, b.life = 0.25f; break;
+                    case kULaser: b.col = {2.6f, 0.4f, 0.6f}, b.width = 0.09f, b.life = 0.06f; break;
+                    case kULighthouse: b.col = {2.0f, 1.8f, 1.2f}, b.width = 0.6f, b.life = 0.4f; break;
+                    case kUAirstrike: b.col = {2.4f, 1.4f, 0.6f}, b.width = 0.3f, b.life = 0.5f; break;
+                    case kUTesla: b.col = {0.8f, 1.8f, 3.0f}, b.width = 0.07f, b.life = 0.15f; break;
+                    case kUStatic: b.col = {1.6f, 1.6f, 3.0f}, b.width = 0.05f, b.life = 0.15f; break;
+                    default: b.col = {0.8f, 1.6f, 3.0f}, b.width = 0.07f, b.life = 0.18f; break;
+                }
+                if (e.a == kURailgun) burst({e.x2, 0.8f, e.z2}, 6, b.col, 4.0f, 0.2f, 1, 0.4f);
+                if (e.a == kUAirstrike) {
+                    for (int k = 0; k < 8; ++k) {
+                        const float z = face * float(k) / 8.0f;
+                        burst({e.x, 0.6f, z}, 4, {2.4f, 1.0f, 0.3f}, 3.0f, 0.3f, 0, 0.5f);
                     }
-                    trauma = minv(1.0f, trauma + 0.2f);
-                } else if (ev.b == sim::kTwistGoldenGate && ev.a < def.twistCount) {
-                    const int g = def.twists[ev.a].param;
-                    if (g < def.gateCount) gateFlash_[g] = gatePunch_[g] = 1.0f;
-                } else if (ev.b == sim::kTwistCub || ev.b == sim::kTwistBruteGuard || ev.b == sim::kTwistStampede) {
-                    trauma = minv(1.0f, trauma + 0.12f);
+                    kick(0.3f);
                 }
                 break;
-            case sim::kEvLose:
+            }
+            case kEvSpawn:
+                burst({e.x, 0.8f, e.z}, 8, gloom * 1.2f, 2.0f, 0.25f, 0, 0.5f);
                 break;
-            default:
+            case kEvEnemyAct:
+                switch (e.b) {
+                    case 0: case 1: burst({e.x, 0.2f, e.z}, 6, {0.4f, 0.35f, 0.3f}, 2.0f, 0.3f, 2, 0.7f, 0.3f); break;
+                    case 2: burst({e.x, 0.8f, e.z}, 12, {1.6f, 0.4f, 2.4f}, 3.0f, 0.2f, 0, 0.4f); break;
+                    case 5: case 6: burst({e.x, 0.3f, e.z}, 12, {0.5f, 0.4f, 0.3f}, 4.0f, 0.25f, 6, 0.8f); break;
+                    case 7: {
+                        Beam& b = beams_[beamHead_];
+                        beamHead_ = (beamHead_ + 1) % 96;
+                        b = Beam{{e.x, 3.0f, e.z}, {e.x, 0.1f, e.z}, {2.4f, 2.2f, 1.0f}, 0.12f, 0.4f, 0, 0.25f, 1};
+                        burst({e.x, 0.3f, e.z}, 10, {2.4f, 2.2f, 1.0f}, 3.0f, 0.15f, 1, 0.4f);
+                        break;
+                    }
+                    case 9: burst({e.x, 0.8f, e.z}, 14, gloom * 1.5f, 3.0f, 0.2f, 3, 0.6f); break;
+                    case 10: burst({e.x, 1.0f, e.z}, 4, {0.5f, 2.0f, 0.6f}, 1.0f, 0.2f, 5, 0.8f, 1.0f); break;
+                    case 11: burst({e.x, 2.0f, e.z}, 4, {2.0f, 1.6f, 0.5f}, 2.0f, 0.12f, 1, 0.4f); break;
+                    default: burst({e.x, 0.8f, e.z}, 5, gloom * 1.4f, 2.0f, 0.2f, 0, 0.4f); break;
+                }
                 break;
-        }
-    }
-}
-
-void View::update(float dt, const sim::World& w) {
-    time += double(dt);
-    spawnedThisFrame_ = 0;
-    const float k = dt;
-    for (int i = 0; i < sim::kMaxGates; ++i) {
-        gateFlash_[i] = maxv(0.0f, gateFlash_[i] - k / 0.2f);
-        gatePunch_[i] = maxv(0.0f, gatePunch_[i] - k / 0.16f);
-    }
-    for (int i = 0; i < sim::kMaxBarriers; ++i) {
-        barrierShake_[i] = maxv(0.0f, barrierShake_[i] - k / 0.25f);
-        barrierPunch_[i] = maxv(0.0f, barrierPunch_[i] - k / 0.16f);
-    }
-    spireFlash_ = maxv(0.0f, spireFlash_ - k / 0.35f);
-    spirePunch_ = maxv(0.0f, spirePunch_ - k / 0.16f);
-    trauma = maxv(0.0f, trauma - tune.traumaDecay * k);
-    coreFlash = maxv(0.0f, coreFlash - k / 0.25f);
-    for (float& f : snufferFlare_) f = maxv(0.0f, f - k / 0.25f);
-    tidePunch = maxv(0.0f, tidePunch - k / 0.2f);
-    bannerTime = maxv(0.0f, bannerTime - k);
-    for (int i = 0; i < sim::kMaxGeodes; ++i) {
-        geodePunch_[i] = maxv(0.0f, geodePunch_[i] - k / 0.16f);
-        geodeFlash_[i] = maxv(0.0f, geodeFlash_[i] - k / 0.25f);
-        plateShake_[i] = maxv(0.0f, plateShake_[i] - k / 0.25f);
-        geodeEndT_[i] += k;
-    }
-    for (float& p : lanternPop_) p = maxv(0.0f, p - k / 0.3f);
-    wardRing_ = maxv(0.0f, wardRing_ - k / 0.7f);
-    // ECLIPSE: the picture loses 35% of its colour, eased 0.5 s each way (GAME_DESIGN 14; REDUCE EFFECTS halves it).
-    const float eclipseWant = def.twistCount > 0 && w.twistOn(sim::kTwistEclipse, tune.eclipseSeconds) ? 0.35f : 0.0f;
-    eclipse_ += clampv(eclipseWant - eclipse_, -k / 0.5f * 0.35f, k / 0.5f * 0.35f);
-    if (def.kind == sim::kTwins) {  // a twin that falls shatters where it stands
-        for (int s = 0; s < 2; ++s) {
-            if (twinDown_[s] || (s == 0 ? w.spire : w.spire2) > 0) continue;
-            twinDown_[s] = true;
-            const float cx = s == 0 ? -tune.twinX : tune.twinX;
-            for (int j = 0; j < 50; ++j) {
-                const float a = float(j) * 0.618f;
-                spawn(V3(cx + (a - std::floor(a) - 0.5f) * 3.0f, 0.3f + float(j % 7) * 0.8f, def.len + 0.9f),
-                      V3((a - std::floor(a) - 0.5f) * 8, 2 + float(j % 5), -2 - float(j % 4)), j % 2 ? gp->crack : gp->spireLight, 1.0f, 0.25f,
-                      1.4f, 2, float(j % 9) - 4.0f);
+            case kEvStrike: {
+                const float r = float(e.b) / 100.0f;
+                V3 c{2.4f, 0.8f, 0.2f};
+                if (e.a == kStLightning) {
+                    c = {2.4f, 2.4f, 1.2f};
+                    Beam& b = beams_[beamHead_];
+                    beamHead_ = (beamHead_ + 1) % 96;
+                    b = Beam{{e.x + rr(-1, 1), 14.0f, e.z + 4.0f}, {e.x, 0.1f, e.z}, c, 0.18f, 0.8f, 0, 0.3f, 1};
+                    sceneFlash = maxv(sceneFlash, reduceFlashing ? 0.08f : 0.18f);
+                }
+                if (e.a == kStAvalanche) c = {2.0f, 2.2f, 2.4f};
+                if (e.a == kStIcicle) c = {0.8f, 1.8f, 2.6f};
+                spawn({e.x, 0.05f, e.z}, {0, 0, 0}, c, 1, r * 1.3f, 4, 0.5f, 0.6f);
+                burst({e.x, 0.6f, e.z}, 18, c, 5.0f, 0.3f, 0, 0.6f);
+                burst({e.x, 0.6f, e.z}, 6, {0.3f, 0.25f, 0.25f}, 2.0f, 0.7f, 2, 1.4f, 0.6f);
+                kick(0.2f);
+                break;
             }
-            trauma = minv(1.0f, trauma + 0.35f);
-        }
-    }
-    if (kindleT_ >= 0) {  // KINDLE's run: each row's multiply gates count up with a punch, 80 ms apart
-        kindleT_ += k;
-        while (kindleRow_ < sim::kMaxRows && kindleT_ >= 0.08f * float(kindleRow_)) {
-            for (int g = 0; g < def.gateCount; ++g)
-                if (def.gates[g].row == kindleRow_ && def.gates[g].kind == sim::kGateMul) gatePunch_[g] = 1.0f, gateFlash_[g] = 1.0f;
-            ++kindleRow_;
-        }
-    }
-    barrelRing_ = maxv(0.0f, barrelRing_ - k / 0.35f);
-    // The pips relight one by one (WARD), and go out at once.
-    pipsLit_ = float(w.core) < pipsLit_ ? float(w.core) : minv(float(w.core), pipsLit_ + k * 20.0f);
-    // Camera follow: a critically damped spring toward 12% of the launcher's x.
-    const float target = w.launcherX * tune.camFollow;
-    const float omega = 6.0f;
-    const float a = -2.0f * omega * followV_ - omega * omega * (followX_ - target);
-    followV_ += a * k;
-    followX_ += followV_ * k;
-}
-
-void View::addLight(float x, float z, float rx, float rz, V3 c, float a, int shape) {
-    if (lightCount_ >= 512 || a <= 0.003f) return;
-    LightInstance& l = lights_[lightCount_++];
-    l.x = x;
-    l.z = z;
-    l.rx = rx;
-    l.rz = rz;
-    l.r = u8(clampv(c.x, 0.0f, 1.0f) * 255.0f);
-    l.g = u8(clampv(c.y, 0.0f, 1.0f) * 255.0f);
-    l.b = u8(clampv(c.z, 0.0f, 1.0f) * 255.0f);
-    l.a = u8(clampv(a, 0.0f, 1.0f) * 255.0f);
-    l.shape = float(shape);
-}
-
-void View::buildUnits(const sim::World& w) {
-    int n = 0;
-    const int tick = w.tickCount;
-    auto put = [&](const sim::Units& u, int i, u8 flags, int tier) {
-        UnitInstance& q = scratch_[n];
-        q.x = u.x[i];
-        q.z = u.z[i];
-        q.dx = i16(clampv((u.x[i] - u.xp[i]) * 4096.0f, -32000.0f, 32000.0f));
-        q.dz = i16(clampv((u.z[i] - u.zp[i]) * 4096.0f, -32000.0f, 32000.0f));
-        q.flags = flags;
-        q.seed = u.seed[i];
-        q.age = u8(clampv(tick - u.born[i], 0, 255));
-        q.tier = u8(tier);
-        keys_[n] = u16(clampv(int((u.z[i] + 3.0f) * 100.0f), 0, kBuckets - 1));
-        ++n;
-    };
-    // Unit flags for the shaders: 1 gloom, 2 brute, 4 just fired, 8 a comet (a tail), 16 a runner (a streak), 32 a side
-    // door's gloom stepping in (it fades in).
-    for (int i = 0; i < w.w.n; ++i) {
-        const bool comet = (w.w.flags[i] & sim::kComet) != 0;
-        put(w.w, i, u8((tick - w.w.born[i] < 12 && w.w.z[i] < sim::kMuzzleZ + 2.0f ? 4 : 0) | (comet ? 8 : 0)), comet ? 3 : tierOf(w.w.power[i]));
-    }
-    for (int i = 0; i < w.g.n; ++i) {
-        const u8 f = w.g.flags[i];
-        const bool brute = (f & sim::kBrute) != 0;
-        int t = tierOf(w.g.power[i]);
-        if (brute && t < 2) t = 2;
-        put(w.g, i, u8(1 | (brute ? 2 : 0) | (f & sim::kRunner ? 16 : 0) | (f & sim::kStepping ? 32 : 0)), t);
-    }
-    // The colossus (tier 5, crowned: flag 64) and the cubs (tier 4): glooms of two new sizes (VARIETY_TECH 7).
-    auto body = [&](float x, float z, u8 flags, int tier, u8 seed) {
-        if (n >= kMaxUnits) return;
-        UnitInstance& q = scratch_[n];
-        q.x = x;
-        q.z = z;
-        q.dx = q.dz = 0;
-        q.flags = flags;
-        q.seed = seed;
-        q.age = 255;
-        q.tier = u8(tier);
-        keys_[n] = u16(clampv(int((z + 3.0f) * 100.0f), 0, kBuckets - 1));
-        ++n;
-    };
-    if (def.kind == sim::kColossus && w.colossusOut && w.spire > 0) body(w.colossusX, w.colossusZ, 1 | 64, 5, 77);
-    for (int c = 0; c < w.cubCount; ++c)
-        if (w.cubHp[c] > 0) body(w.cubX[c], w.cubZ[c], 1, 4, u8(31 + c));
-    unitCount_ = n;
-    // Counting sort on z (centimetres), far to near.
-    std::memset(bucket_, 0, sizeof bucket_);
-    for (int i = 0; i < n; ++i) ++bucket_[keys_[i]];
-    int pos = 0;
-    for (int b = kBuckets - 1; b >= 0; --b) {
-        const int c = bucket_[b];
-        bucket_[b] = pos;
-        pos += c;
-    }
-    for (int i = 0; i < n; ++i) units_[bucket_[keys_[i]]++] = scratch_[i];
-
-    // Row cuts: each distinct gate z, far to near.
-    panelCount_ = cutCount_ = 0;
-    const int golden = goldenGate(w);
-    float zs[sim::kMaxGates];
-    int nz = 0;
-    for (int g = 0; g < def.gateCount; ++g) {
-        bool seen = false;
-        for (int j = 0; j < nz; ++j) seen = seen || std::fabs(zs[j] - def.gates[g].z) < 0.01f;
-        if (!seen) zs[nz++] = def.gates[g].z;
-    }
-    for (int a = 0; a < nz; ++a)
-        for (int b = a + 1; b < nz; ++b)
-            if (zs[b] > zs[a]) {
-                const float t = zs[a];
-                zs[a] = zs[b];
-                zs[b] = t;
+            case kEvMountainHit: {
+                faceFlash_ = minv(1.0f, faceFlash_ + 0.15f);
+                crackGlow_ = minv(1.0f, crackGlow_ + 0.002f);
+                if ((w.tickCount % 2) == 0) {
+                    burst({e.x + rr(-0.5f, 0.5f), rr(0.5f, 3.0f), face - 0.2f}, 3, flood * 2.0f, 4.0f, 0.14f, 1, 0.35f, 0.5f);
+                    if ((w.tickCount % 8) == 0) spawn({e.x, rr(1, 3), face}, {rr(-1, 1), rr(0.5f, 1.5f), -0.5f}, {0.35f, 0.3f, 0.32f}, 0.5f, 0.7f, 2, 1.4f, 1.5f, 1.0f);
+                }
+                break;
             }
-    int cursor = 0;
-    for (int r = 0; r < nz && cutCount_ < 16; ++r) {
-        while (cursor < n && units_[cursor].z > zs[r]) ++cursor;
-        RowCut& cut = cuts_[cutCount_++];
-        cut.unitEnd = cursor;
-        cut.panelFirst = panelCount_;
-        for (int g = 0; g < def.gateCount; ++g) {
-            const sim::Gate& G = def.gates[g];
-            if (std::fabs(G.z - zs[r]) > 0.01f || panelCount_ >= 32) continue;
-            PanelInstance& p = panels_[panelCount_++];
-            p.x0 = w.gateX[g] - w.gateHw[g];  // a breathing gate's opening as it is now
-            p.x1 = w.gateX[g] + w.gateHw[g];
-            p.z = G.z;
-            p.flash = gateFlash_[g];
-            p.kind = g == golden ? 2.0f : G.kind == sim::kGateMul ? 0.0f : 1.0f;  // GOLDEN GATE is drawn gold
-            p.arrows = G.slides ? 1.0f : 0.0f;
-            p.punch = gatePunch_[g];
-            p.pad = 0;
-            if (G.slides == sim::kGateHop && panelCount_ < 32) {
-                // A hopper's ghost frame where it will land next (VARIETY_DESIGN 4 #1): faint, edges only.
-                PanelInstance& q = panels_[panelCount_++];
-                q = p;
-                const float other = w.gateX[g] >= G.cx ? G.cx - G.amp : G.cx + G.amp;
-                q.x0 = other - G.hw;
-                q.x1 = other + G.hw;
-                q.flash = 0;
-                q.pad = 1;
+            case kEvMountainStage:
+                breakChunks(e.a);
+                stageShown_ = e.a;
+                kick(0.6f);
+                slowMotion(0.05f, 0.06f);
+                for (int k = 0; k < 4; ++k) burst({rr(-4, 4), rr(2, 10), face + rr(0, 2)}, 10, {0.45f, 0.4f, 0.4f}, 4.0f, 0.9f, 2, 1.8f, 0.4f);
+                burst({0, 6, face}, 24, gloom * 2.0f, 8.0f, 0.3f, 3, 1.0f);
+                break;
+            case kEvMountainPhase:
+                kick(0.8f);
+                sceneFlash = maxv(sceneFlash, reduceFlashing ? 0.1f : 0.25f);
+                burst({0, 8, face}, 40, gloom * 2.4f, 9.0f, 0.3f, 0, 1.0f);
+                break;
+            case kEvPartHit:
+                if ((w.tickCount % 3) == 0) burst({e.x, 2.5f, face - 0.3f}, 3, {2.0f, 1.6f, 1.0f}, 3.0f, 0.12f, 1, 0.3f);
+                break;
+            case kEvPartDown:
+                burst({e.x, 2.5f, face - 0.3f}, 30, {2.4f, 1.0f, 0.3f}, 6.0f, 0.3f, 0, 0.7f);
+                burst({e.x, 2.5f, face - 0.3f}, 10, {0.3f, 0.25f, 0.25f}, 3.0f, 0.8f, 2, 1.5f, 0.5f);
+                kick(0.35f);
+                break;
+            case kEvCoreHit:
+                sceneFlash = maxv(sceneFlash, reduceFlashing ? 0.06f : 0.12f);
+                kick(0.45f);
+                burst({w.launcherX, 1.0f, 0.6f}, 16, {2.4f, 0.3f, 0.3f}, 4.0f, 0.2f, 1, 0.5f);
+                break;
+            case kEvWin: {
+                breakChunks(4);
+                fallT_ = 0;
+                kick(1.0f);
+                slowMotion(0.3f, 0.7f);
+                for (int k = 0; k < w.e.n; ++k) burst({w.e.x[k], 0.7f, w.e.z[k]}, 4, gloom * 1.8f, 3.0f, 0.2f, 0, 0.6f);
+                for (int k = 0; k < 6; ++k) burst({rr(-5, 5), rr(2, 14), face + rr(0, 4)}, 14, {0.5f, 0.45f, 0.45f}, 5.0f, 1.2f, 2, 2.4f, 0.3f);
+                burst({0, 8, face}, 60, flood * 2.4f, 12.0f, 0.3f, 0, 1.4f);
+                spawn({0, 0.05f, face - 2}, {0, 0, 0}, flood * 2.0f, 1, 14.0f, 4, 1.2f, 0.4f);
+                break;
             }
+            case kEvLose:
+                burst({w.launcherX, 1.2f, 0.5f}, 40, {0.2f, 0.1f, 0.3f}, 5.0f, 0.4f, 2, 1.4f);
+                kick(0.8f);
+                break;
+            case kEvGeodeAppear:
+                burst({e.x, 1.2f, e.z}, 10, {1.6f, 1.8f, 2.2f}, 2.0f, 0.18f, 0, 0.6f);
+                break;
+            case kEvGeodeHit:
+            case kEvPlateHit:
+                if ((w.tickCount % 3) == 0) burst({e.x, 1.0f, e.z}, 2, {1.4f, 2.0f, 2.4f}, 3.0f, 0.12f, 3, 0.4f);
+                break;
+            case kEvPlateBreak:
+                burst({e.x, 0.8f, e.z}, 16, {1.0f, 1.4f, 2.0f}, 4.0f, 0.18f, 3, 0.6f);
+                break;
+            case kEvGeodeOpen:
+            case kEvRingOpen:
+                burst({e.x, 1.2f, e.z}, 40, {2.0f, 1.8f, 1.0f}, 7.0f, 0.22f, 3, 0.8f);
+                spawn({e.x, 0.05f, e.z}, {0, 0, 0}, {2.4f, 2.0f, 0.8f}, 1, 3.0f, 4, 0.5f, 0.5f);
+                kick(0.2f);
+                break;
+            case kEvGeodeLost:
+                burst({e.x, 1.0f, e.z}, 8, {0.5f, 0.5f, 0.6f}, 1.5f, 0.3f, 2, 0.8f);
+                break;
+            case kEvRingCharge:
+                if ((w.tickCount % 4) == 0) burst({e.x, 1.3f, e.z}, 2, {2.4f, 2.0f, 0.6f}, 2.0f, 0.15f, 0, 0.4f);
+                break;
+            case kEvUpgrade:
+                upgradePunch_ = 1;
+                spawn({w.launcherX, 0.05f, 0.3f}, {0, 0, 0}, {2.4f, 2.0f, 0.7f}, 1, 3.5f, 4, 0.6f, 0.4f);
+                burst({w.launcherX, 1.3f, 0.3f}, 24, {2.4f, 2.0f, 0.8f}, 4.0f, 0.15f, 0, 0.7f, 1.0f);
+                break;
+            case kEvTowerFire: {
+                Beam& b = beams_[beamHead_];
+                beamHead_ = (beamHead_ + 1) % 96;
+                V3 c{2.4f, 2.0f, 0.8f};
+                if (e.b == 1 || e.b == 2) c = {2.4f, 1.2f, 0.5f};
+                if (e.b == 3) c = {1.8f, 1.0f, 2.4f};
+                if (e.b == 4) c = {0.6f, 1.8f, 2.6f};
+                b = Beam{{e.x, e.b == 4 ? 1.5f : 1.1f, e.z}, {e.x2, 0.7f, e.z2}, c, 0.04f, 0, 0, 0.08f, 0};
+                if (e.b == 2) burst({e.x2, 2.0f, e.z2}, 8, c, 3.0f, 0.2f, 0, 0.4f);
+                break;
+            }
+            case kEvTowerHit: burst({e.x, 1.0f, e.z}, 6, {2.0f, 1.2f, 0.4f}, 3.0f, 0.12f, 1, 0.3f); break;
+            case kEvTowerDown:
+                burst({e.x, 0.8f, e.z}, 24, {2.4f, 0.9f, 0.3f}, 5.0f, 0.25f, 0, 0.6f);
+                burst({e.x, 0.8f, e.z}, 8, {0.3f, 0.28f, 0.3f}, 2.0f, 0.6f, 2, 1.4f, 0.4f);
+                kick(0.3f);
+                break;
+            case kEvTowerUp:
+                if (e.a >= 0 && e.a < kMaxTowers) towerRise_[e.a] = 0.0f;
+                burst({e.x, 0.3f, e.z}, 16, flood * 2.0f, 3.0f, 0.2f, 0, 0.6f, 1.0f);
+                break;
+            case kEvAlly:
+                if (e.b == 0) {
+                    spawn({e.x, 0.05f, e.z}, {0, 0, 0}, {2.0f, 1.6f, 0.8f}, 1, 2.2f, 4, 0.4f, 0.5f);
+                    burst({e.x, 0.4f, e.z}, 8, {0.5f, 0.45f, 0.4f}, 3.0f, 0.4f, 2, 0.9f, 0.4f);
+                    kick(0.1f);
+                } else if (e.b == 4) {
+                    burst({0, 4, face}, 40, {2.6f, 1.2f, 0.3f}, 8.0f, 0.35f, 0, 0.8f);
+                    kick(0.5f);
+                } else if (e.b == 5) {
+                    burst({e.x, 1.2f, e.z}, 20, {0.6f, 0.55f, 0.6f}, 3.0f, 0.4f, 6, 1.0f);
+                }
+                break;
+            case kEvPower:
+                if (e.a == kUMeteor) {
+                    Beam& b = beams_[beamHead_];
+                    beamHead_ = (beamHead_ + 1) % 96;
+                    b = Beam{{e.x + 3.0f, 18.0f, e.z + 6.0f}, {e.x, 0.3f, e.z}, {2.6f, 1.2f, 0.3f}, 0.4f, 0, 0, 0.25f, 0};
+                    spawn({e.x, 0.05f, e.z}, {0, 0, 0}, {2.6f, 1.0f, 0.2f}, 1, 3.5f, 4, 0.6f, 0.6f);
+                    burst({e.x, 0.8f, e.z}, 40, {2.6f, 1.2f, 0.3f}, 7.0f, 0.3f, 0, 0.8f);
+                    burst({e.x, 0.8f, e.z}, 12, {0.35f, 0.3f, 0.3f}, 3.0f, 0.9f, 2, 1.8f, 0.4f);
+                    kick(0.5f);
+                } else if (e.a == kUTidal) {
+                    for (int k = 0; k < 9; ++k) spawn({-4.0f + float(k), 0.05f, 1.5f}, {0, 0, 10.0f}, {0.6f, 1.6f, 2.4f}, 1, 1.4f, 4, 1.2f, 1.0f);
+                    kick(0.2f);
+                } else if (e.a == kUSingularity) {
+                    for (int k = 0; k < 30; ++k) {
+                        const float a = rr(0, 6.28f);
+                        spawn({e.x + std::cos(a) * 4.0f, 0.8f, e.z + std::sin(a) * 4.0f}, {-std::cos(a) * 4.0f, 0, -std::sin(a) * 4.0f}, {0.8f, 0.3f, 1.6f}, 1, 0.18f, 0, 1.0f);
+                    }
+                } else if (e.a == kUTimeWarp) {
+                    sceneFlash = maxv(sceneFlash, 0.08f);
+                } else if (e.a == kUOverdrive) {
+                    burst({w.launcherX, 1.4f, 0.5f}, 20, {2.4f, 2.4f, 1.6f}, 3.0f, 0.15f, 0, 0.5f, 1.0f);
+                }
+                break;
+            case kEvBlessing:
+                spawn({w.launcherX, 0.05f, 0.5f}, {0, 0, 0}, {2.6f, 2.0f, 0.8f}, 1, e.a == kUWard ? 14.0f : 5.0f, 4, 0.8f, 0.4f);
+                burst({w.launcherX, 1.4f, 0.5f}, 50, {2.6f, 2.2f, 1.0f}, 8.0f, 0.2f, 0, 0.9f, 0.8f);
+                kick(0.4f);
+                break;
+            case kEvBarrierHit:
+                if ((w.tickCount % 3) == 0) burst({e.x + rr(-0.8f, 0.8f), 0.9f, e.z}, 2, {0.8f, 0.7f, 0.8f}, 3.0f, 0.12f, 3, 0.4f);
+                break;
+            case kEvBarrierBreak:
+                burst({e.x, 0.8f, e.z}, 30, {0.6f, 0.55f, 0.65f}, 5.0f, 0.25f, 6, 0.9f);
+                kick(0.2f);
+                break;
+            case kEvBarrierRise: burst({e.x, 0.3f, e.z}, 14, {0.4f, 0.35f, 0.3f}, 3.0f, 0.4f, 2, 1.0f, 0.5f); break;
+            case kEvMineBoom:
+                burst({e.x, 0.4f, e.z}, 24, {2.4f, 1.0f, 0.3f}, 5.0f, 0.25f, 0, 0.5f);
+                spawn({e.x, 0.05f, e.z}, {0, 0, 0}, {2.4f, 0.9f, 0.3f}, 1, 2.2f, 4, 0.4f, 0.6f);
+                kick(0.15f);
+                break;
+            case kEvShotErased:
+                if ((w.tickCount % 3) == 0) burst({e.x, 0.6f, e.z}, 4, {0.3f, 0.25f, 0.3f}, 1.5f, 0.3f, 2, 0.7f, 0.5f);
+                break;
+            case kEvConvert:
+                burst({e.x, 0.8f, e.z}, 6, gloom * 1.4f, 2.0f, 0.25f, 0, 0.5f);
+                break;
+            default: break;
         }
-        cut.panelCount = panelCount_ - cut.panelFirst;
+        (void)at;
+    }
+    // Flashes of hits on enemies (by index; a compaction moves them, which only shifts a short flash).
+    for (int i = 0; i < w.e.n && i < kMaxEnemies; ++i)
+        if (w.e.lastHit[i] == w.tickCount - 1) enemyFlash_[i] = 0.6f;
+}
+
+void View::update(const World& w, float dt, bool paused) {
+    if (slowLeft_ > 0) {
+        slowLeft_ -= dt;
+        timeScale_ = slowScale_;
+        if (slowLeft_ <= 0) timeScale_ = 1;
+    }
+    const float sdt = paused ? 0 : dt;
+    t_ += sdt;
+    trauma_ = maxv(0.0f, trauma_ - dt * 1.6f);
+    const float sh = trauma_ * trauma_ * tune.shakeMax * (reduceFlashing ? 0.5f : 1.0f);
+    shake_ = {sh * (rr(-1, 1)), sh * rr(-1, 1) * 0.6f, 0};
+    follow_ += (w.launcherX * 0.18f - follow_) * minv(1.0f, dt * 3.0f);
+    sceneFlash = maxv(0.0f, sceneFlash - dt * 2.5f);
+    faceFlash_ = maxv(0.0f, faceFlash_ - dt * 3.0f);
+    upgradePunch_ = maxv(0.0f, upgradePunch_ - dt * 2.0f);
+    for (float& f : gateFlash_) f = maxv(0.0f, f - dt * 3.0f);
+    for (float& f : enemyFlash_) f = maxv(0.0f, f - dt * 4.0f);
+    for (float& f : towerRise_) f = minv(1.0f, f + dt * 2.0f);
+    for (Number& n : nums_) n.t += sdt;
+    for (Beam& b : beams_) b.t += sdt;
+    if (fallT_ >= 0) {
+        fallT_ += sdt;
+        dawn = minv(1.0f, fallT_ / 2.5f);
+    }
+    // broken chunks fall, bounce once, sink
+    for (int c = 0; c < 48; ++c) {
+        Chunk& k = chunk_[c];
+        if (!k.broken || k.scale <= 0) continue;
+        k.vel.y -= 14.0f * sdt;
+        k.off = k.off + k.vel * sdt;
+        k.angle += k.spin * sdt;
+        if (k.off.y < -8.0f) k.scale = maxv(0.0f, k.scale - sdt * 1.5f);
+    }
+    // weather
+    const WorldLook& L = worldLook(clampv(w.def.world, 0, kWorlds - 1));
+    weatherAcc_ += sdt * (tier_ == 0 ? 10.0f : 22.0f);
+    while (weatherAcc_ >= 1.0f) {
+        weatherAcc_ -= 1.0f;
+        const V3 p{rr(-9, 9), rr(0.5f, 12), rr(-2, w.def.len + 8)};
+        switch (L.weather) {
+            case 2: spawn(p, {rr(-0.3f, 0.3f), -0.8f, 0}, {0.5f, 0.25f, 0.15f}, 1, 0.06f, 5, 6.0f); break;
+            case 3: spawn(p, {rr(-0.4f, 0.4f), -1.2f, rr(-0.2f, 0.2f)}, {1.4f, 1.5f, 1.7f}, 1, 0.06f, 5, 6.0f); break;
+            case 4: spawn(p, {rr(-0.3f, 0.3f), 0.3f, 0}, {0.8f, 1.6f, 0.4f}, 1, 0.07f, 5, 6.0f); break;
+            case 5: spawn({p.x, 12, p.z}, {0, -14, -1}, {0.6f, 0.7f, 0.9f}, 0.6f, 0.05f, 1, 1.0f); break;
+            case 6: spawn({p.x, 0.2f, p.z}, {0, 1.2f, 0}, {0.6f, 1.4f, 1.4f}, 1, 0.07f, 5, 5.0f); break;
+            case 7: spawn(p, {2.0f, 0.1f, 0}, {1.2f, 0.9f, 0.5f}, 0.7f, 0.05f, 5, 4.0f); break;
+            case 8: spawn(p, {rr(-1, 1), 2.0f, 0}, {2.0f, 1.2f, 0.3f}, 1, 0.04f, 1, 1.2f); break;
+            case 9: spawn(p, {0, 0.05f, -0.4f}, {1.2f, 1.1f, 1.6f}, 1, 0.05f, 5, 8.0f); break;
+            default: spawn(p, {rr(-0.2f, 0.2f), 0.2f, 0}, L.flood * 1.2f, 1, 0.05f, 5, 6.0f); break;
+        }
     }
 }
 
-void View::label(const char* text, V3 at, float emMetres, V3 strokeColor, float punch, UiBatch& b, float alpha, Align align) {
-    float sx, sy;
-    if (cam.project(at, sx, sy) <= cam.nearZ) return;
-    const float ppm = cam.pixelsPerMetre(at);
-    const float minEm = tune.labelMinFrac * float(env_.h) / UiBatch::capHeight();
-    float em = maxv(emMetres * ppm, minEm) * punchScale(punch);
-    const float stroke = maxv(3.0f, em * 0.085f);
-    minLabelCapPx = minv(minLabelCapPx, em * UiBatch::capHeight());
-    minLabelStrokePx = minv(minLabelStrokePx, stroke);
-    const Rgba fill{255, 255, 255, u8(255 * alpha)};
-    const Rgba st{u8(strokeColor.x * 255), u8(strokeColor.y * 255), u8(strokeColor.z * 255), u8(255 * alpha)};
-    b.text(text, sx, sy, em, fill, st, stroke, align, true);
-}
-
-void View::build(Scene& s, const sim::World& w, float alpha, UiBatch& labels) {
-    // Camera with follow and shake.
-    const float shakeAmt = reduceEffects ? 0.0f : trauma * trauma * tune.shakeMax;
-    const float tt = float(time);
-    if (topDown) {
-        cam.topDown(def.len);
-    } else {
-        cam.place(followX_, V3(wobble(tt, 1.3f) * shakeAmt, wobble(tt, 7.7f) * shakeAmt * 0.6f, 0));
-    }
-
-    FrameUniforms& fu = s.fu;
+// ---- the frame ---------------------------------------------------------------------------------------------------
+void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, const Layout& L, bool labelsOn) {
+    const int wi = clampv(w.def.world, 0, kWorlds - 1);
+    const WorldLook& look = worldLook(wi);
+    const float a = alpha, len = w.def.len, face = w.m.faceZ;
+    cam.place(follow_, shake_);
+    // ---- frame uniforms
+    FrameUniforms& fu = fd.fu;
     std::memcpy(fu.viewProj, cam.viewProj.m, sizeof fu.viewProj);
+    fu.camPos = V4(cam.eyeNow, len);
     fu.camRight = V4(cam.right, 0);
     fu.camUp = V4(cam.up, 0);
-    fu.camPos = V4(cam.eyeNow, def.len);
-    fu.time = V4(tt, alpha, cheer > 0.0f ? cheer : -gloomCheer, float(std::fmod(time, 60.0)));
-    fu.grade = V4(brighten, maxv(desaturate, eclipse_ * (reduceEffects ? 0.5f : 1.0f)), fade, 0.42f);
-    fu.screen = V4(float(env_.w), float(env_.h), 1.0f / float(env_.w), 1.0f / float(env_.h));
-    fu.lane = V4(sim::kHW, def.len, 1.0f / (2.0f * sim::kHW + 2.0f), 1.0f / (def.len + 6.0f));
-    fu.fog = V4(wp->backdrop[2], 0.55f);
-    for (int i = 0; i < 4; ++i) fu.backdrop[i] = V4(wp->backdrop[i], 1);
-    fu.backdrop[0].w = float(skyFeature(skyWorld));  // the world's sky feature (backdrop.frag)
-    fu.laneFar = V4(wp->laneFar, 1);
-    fu.laneNear = V4(wp->laneNear, 1);
-    fu.rail = V4(wp->rail, 1);
-    fu.brighten = V4(wp->brighten, 1);
-    fu.wisp[0] = V4(gp->wisp, 1);
-    fu.wisp[1] = V4(gp->wispLight, 1);
-    fu.wisp[2] = V4(gp->wispRim, 1);
-    fu.gloom[0] = V4(gp->gloom, 1);
-    fu.gloom[1] = V4(gp->gloomLight, 1);
-    fu.gloom[2] = V4(gp->gloomRim, 1);
-    fu.gloom[3] = V4(gp->gloomEye, 1);
-    fu.good = V4(gp->good, 1);
-    fu.bad = V4(gp->bad, 1);
-    const float pulse = 0.5f + 0.5f * std::sin(tt * 6.2832f);
-    fu.spire = V4(gp->crack, pulse);
-    fu.params = V4(tune.glowStrength * (reduceEffects ? 0.5f : 1.0f), tune.glowUnit, tune.lightUnit, tune.hopHeight);
-    fu.params2 = V4(tune.hopRate, tune.lightRadius, tune.laneLightAdd, tune.glowUnitSize);
-    float sx, sy;
-    cam.project(V3(0, 4.0f, def.len + 1.4f), sx, sy);
-    fu.spireScreen = V4(sx / float(env_.w), 1.0f - sy / float(env_.h), 0.33f, sim::kMuzzleZ);
-
-    buildUnits(w);
-    s.units = units_;
-    s.unitCount = unitCount_;
-    s.cuts = cuts_;
-    s.cutCount = cutCount_;
-    s.panels = panels_;
-    s.panelCount = panelCount_;
-
-    // Slow lights in the light map.
-    lightCount_ = 0;
-    const float HW = sim::kHW, len = def.len;
-    for (int g = 0; g < def.gateCount; ++g) {
-        const sim::Gate& G = def.gates[g];
-        addLight(w.gateX[g], G.z - 0.55f, w.gateHw[g], 0.65f, G.kind == sim::kGateMul ? gp->good : gp->bad, 0.32f + gateFlash_[g] * 0.4f, 1);
-    }
-    for (float sgn : {-1.0f, 1.0f}) addLight(sgn * (HW - 0.25f), len * 0.5f, 0.45f, len * 0.5f + 2.5f, wp->rail, 0.2f, 1);
-    // The emitters' glow at the spire's foot goes out while HUSH holds them (VARIETY_DESIGN 13).
-    const float hush = w.tickCount < w.hushUntil ? 0.3f : 1.0f;
-    if (def.kind == sim::kTwins) {
-        for (int s = 0; s < 2; ++s)
-            if ((s == 0 ? w.spire : w.spire2) > 0)
-                addLight(s == 0 ? -tune.twinX : tune.twinX, len + 0.3f, 2.6f, 1.6f, gp->crack, (0.34f + 0.06f * pulse) * hush + spireFlash_ * 0.4f, 0);
-    } else if (def.kind == sim::kHoldout) {
-        addLight(0, len + 0.3f, 3.6f, 2.2f, gp->gloom, (0.5f + 0.08f * pulse) * hush, 0);  // the gate's gloom light
-    } else if (def.kind == sim::kFestival) {
-        addLight(0, len + 0.6f, 4.0f, 2.4f, hexColor(0xFFC654), 0.55f + 0.05f * pulse, 0);
-    } else if (def.kind == sim::kColossus) {
-        if (w.colossusOut && w.spire > 0) addLight(w.colossusX, w.colossusZ, 3.0f, 2.4f, gp->gloom, 0.4f + spireFlash_ * 0.4f, 0);
-    } else {
-        addLight(0, len + 0.3f, 4.4f, 1.8f, gp->crack, (0.34f + 0.06f * pulse) * hush + spireFlash_ * 0.45f, 0);
-    }
-    for (int e = 0; e < def.emitterCount; ++e) {  // side doors: a rose glow on the lane in front of the arch
-        const sim::Emitter& E = def.emitters[e];
-        if (E.side) addLight(float(E.side) * (HW - 0.8f), E.z, 0.9f, 1.0f, gp->crack, 0.4f * hush, 0);
-    }
-    addLight(w.launcherX, 0.4f, 2.2f, 1.5f, gp->wisp, 0.3f, 0);
-    for (int b = 0; b < def.barrierCount; ++b) {
-        if (w.barrierHealth[b] <= 0) continue;
-        const sim::Barrier& B = def.barriers[b];
-        addLight((B.x0 + B.x1) * 0.5f + w.barrierShift[b], B.z - 0.45f, (B.x1 - B.x0) * 0.5f, 0.55f, gp->crack, 0.22f + barrierShake_[b] * 0.3f, 1);
-    }
-    for (int i = 0; i < def.snufferCount; ++i) {
-        const sim::Snuffer& S = def.snuffers[i];
-        addLight((S.xa + S.xb) * 0.5f, S.z, (S.xb - S.xa) * 0.5f + 0.3f, 0.12f, gp->bad, 0.28f, 1);
-        addLight(w.snufferX[i], S.z, 1.0f, 1.0f, gp->bad, 0.35f, 0);
-    }
-    for (int g = 0; g < def.geodeCount; ++g) {
-        if (w.geodeState[g] != sim::kGeodeAlive) continue;
-        addLight(w.geodeX[g], w.geodeZ[g], 1.25f, 1.25f, gp->good, 0.3f + 0.3f * geodeFlash_[g], 0);
-        if (w.geodeShield[g] > 0)
-            addLight(w.geodeX[g], w.geodeZ[g] - tune.plateGap, 1.5f, 0.5f, gp->crack, 0.22f + 0.3f * plateShake_[g], 1);
-    }
-    if (wardRing_ > 0) {  // WARD: a gold wash spreading from the lantern up the lane
-        const float e = 1.0f - wardRing_, reach = 1.5f + e * (tune.wardZ - 1.5f);
-        addLight(w.launcherX, reach * 0.5f, 5.5f, reach * 0.55f + 0.5f, hexColor(0xFFD25A), 0.5f * wardRing_, 0);
-    }
-    for (const Flash& f : flashes_) {
-        const float age = tt - f.t0;
-        if (f.life <= 0 || age < 0 || age > f.life) continue;
-        addLight(f.x, f.z, f.r, f.r, f.c, f.a * (1.0f - age / f.life), 0);
-    }
-    s.lights = lights_;
-    s.lightCount = lightCount_;
-    s.particles = particles_;
-    s.particleCapacity = kParticles;
-
-    // Props that move: the launcher and its pips, sliding gate posts, snuffers.
-    propCount_ = 0;
-    auto nextProp = [&]() -> PropDraw& {  // a fresh slot: no tint or glow left over from last frame's user
-        PropDraw& p = props_[propCount_++];
-        p = PropDraw();
-        return p;
+    fu.time = V4(std::fmod(t_, 1000.0f), dawn, 1, float(tier_));
+    const V3 sd = normalize(look.sunDir);
+    const float dawnK = dawn;
+    fu.sunDir = V4(sd, look.sunStrength * (1.0f + dawnK * 0.6f));
+    fu.sunColor = V4(lerp(look.sunColor, V3{1.0f, 0.92f, 0.75f}, dawnK), look.rim);
+    fu.skyAmb = V4(lerp(look.skyAmb, V3{0.7f, 0.62f, 0.5f}, dawnK * 0.6f), 0);
+    fu.groundAmb = V4(look.groundAmb, 0);
+    fu.fog = V4(lerp(look.fog, V3{0.95f, 0.75f, 0.55f}, dawnK * 0.5f), look.fogDensity);
+    fu.lane = V4(kHW, len, 1.3f, face);
+    fu.flood = V4(lin(look.flood) * 1.0f, 1.0f / (len + 4.0f));
+    fu.gloomGlow = V4(look.gloom, 0);
+    fu.skyTop = V4(lerp(look.skyTop, V3{0.35f, 0.45f, 0.75f}, dawnK * 0.6f), 0);
+    fu.skyHorizon = V4(lerp(look.skyHorizon, V3{1.0f, 0.8f, 0.55f}, dawnK * 0.7f), 0);
+    fu.skyGlow = V4(look.skyGlow * (1.0f + dawnK), look.glowSize);
+    fu.world = V4(float(wi), float(look.weather), look.cloud, reduceFlashing ? 1.0f : 0.0f);
+    fu.laneA = V4(look.laneA, look.tile);
+    fu.laneB = V4(look.laneB, 0);
+    fu.laneC = V4(look.laneC, look.inlay);
+    fu.shake = V4(0, 0, 0, sceneFlash * (reduceFlashing ? 0.5f : 1.0f));
+    fd.sun = V4(0.32f, 0.78f, look.glowSize, look.stars);
+    // ---- instances
+    int n = 0;
+    auto put = [&](int mesh, u8 prog, V3 p, float yaw, V3 scale, float flash, V3 tint, float glow, float phase = 0, float rate = 0) {
+        if (mesh < 0 || n >= kInst) return;
+        MeshInst& q = inst_[n];
+        q.a[0] = p.x, q.a[1] = p.y, q.a[2] = p.z, q.a[3] = yaw;
+        if (prog == kProgCreature) q.b[0] = scale.x, q.b[1] = phase, q.b[2] = rate, q.b[3] = flash;
+        else q.b[0] = scale.x, q.b[1] = scale.y, q.b[2] = scale.z, q.b[3] = flash;
+        q.c[0] = tint.x, q.c[1] = tint.y, q.c[2] = tint.z, q.c[3] = glow;
+        instMesh_[n] = mesh;
+        instProg_[n] = prog;
+        ++n;
     };
-    {
-        const float lx = w.launcherX;
-        const float kick = lastShot_ >= 0 ? 0.10f * clampv(1.0f - float(time - lastShot_) / 0.07f, 0.0f, 1.0f) : 0.0f;
-        // Every lantern: the first carries the pips; the others are the same lantern at 70% width, standing forward so
-        // all the lenses are at the muzzle, and pop out of the first when they arrive (VARIETY_DESIGN 3.1, 13).
-        for (int k = 0; k < w.lanterns && k < 3; ++k) {
-            const float pop = lanternPop_[k] > 0 ? 1.0f - lanternPop_[k] : 1.0f;
-            const float grow = pop < 0.6f ? 1.15f * pop / 0.6f : 1.15f - 0.15f * (pop - 0.6f) / 0.4f;
-            const float sxz = (k == 0 ? 1.0f : 0.7f) * (k == 0 ? 1.0f : grow), sy = k == 0 ? 1.0f : grow;
-            const float x = k == 0 ? lx : lx + (w.lanternX(k) - lx) * minv(1.0f, pop * 1.4f);
-            PropDraw& d = nextProp();
-            d.mesh = kMeshLauncher;
-            d.model = translation(V3(x, 0, launcherZ_[k])) * scaling(V3(sxz * (1.0f + kick * 0.5f), sy * (1.0f - kick), sxz));
-            d.glow = 0;
-            PropDraw& l = nextProp();
-            l = d;
-            l.mesh = kMeshLens;
-            // The lens burns brighter with QUICKEN and BRIGHT; a flash runs up the barrel when one is taken.
-            l.glow = 1.0f + (w.firing ? 0.4f : 0.0f) + 1.5f * barrelRing_ + 0.3f * float(w.quicken) + 0.4f * float(w.bright);
+    const V3 one{1, 1, 1};
+    int nd = 0;  // decals: shadows first
+    auto shadow = [&](float x, float z, float r, float alphaS) {
+        if (nd >= Renderer::kMaxDecals) return;
+        DecalInst& d = decals_[nd++];
+        d.pos[0] = x, d.pos[1] = z, d.pos[2] = r, d.pos[3] = r * 0.8f;
+        d.col[0] = d.col[1] = d.col[2] = 0, d.col[3] = alphaS;
+        d.info[0] = 0, d.info[1] = 0, d.info[2] = 0, d.info[3] = 0;
+    };
+    // the lantern(s) and its barrels
+    const float lx0 = w.launcherX;
+    const float punch = 1.0f + upgradePunch_ * 0.15f;
+    for (int k = 0; k < w.lanternCount(); ++k) {
+        const float lx = w.lanternX(k);
+        const float sc = (k == 0 ? 1.0f : 0.78f) * punch;
+        put(lantern_, kProgStatic, {lx, 0, 0.2f}, 0, one * sc, 0, one, 1.0f + (w.firing ? 0.4f : 0.0f));
+        shadow(lx, 0.25f, 0.8f * sc, 0.55f);
+    }
+    static const V3 kSlot[4] = {{-0.48f, 1.25f, 0.15f}, {0.48f, 1.25f, 0.15f}, {-0.42f, 0.75f, 0.35f}, {0.42f, 0.75f, 0.35f}};
+    for (int b = 0; b < w.barrelCount; ++b) {
+        const int u = w.barrels[b];
+        put(barrel_[u], kProgStatic, V3{lx0, 0, 0.2f} + kSlot[b] * punch, 0, one * (1.2f * punch), 0, one, 1.0f);
+    }
+    // towers, mines, the barricade
+    for (int k = 0; k < kMaxTowers; ++k) {
+        const Tower& T = w.towers[k];
+        if (!T.kind) continue;
+        const float rise = towerRise_[k];
+        const bool down = T.pips <= 0;
+        put(tower_[T.kind], kProgStatic, {T.x, -1.2f * (1.0f - rise) - (down ? 0.8f : 0.0f), T.z}, T.x > 0 ? -0.4f : 0.4f, one * 1.1f, 0,
+            down ? V3{0.4f, 0.4f, 0.45f} : one, down ? 0.1f : 1.0f);
+        shadow(T.x, T.z, 0.7f, 0.5f);
+    }
+    for (int k = 0; k < w.mineCount; ++k) put(mine_, kProgStatic, {w.mines[k].x, 0, w.mines[k].z}, 0, one, 0, one, w.mines[k].armIn > 0 ? 0.1f : 1.0f);
+    if (w.spikeHp > 0)
+        for (int k = 0; k < 10; ++k) put(spikes_, kProgStatic, {-4.5f + float(k), 0, 7.0f}, 0, {1, 0.7f + 0.3f * w.spikeHp / maxv(1.0f, w.spikeHpMax), 1}, 0, one, 0.2f);
+    // allies
+    if (w.rank(kUGolem))
+        for (int g = 0; g < 2; ++g) {
+            const Ally& G = w.golems[g];
+            if (!G.alive) continue;
+            put(ally_[kUGolem], kProgCreature, {G.x, 0, G.z}, 0, one * 0.85f, 0, one, 1.0f, t_, 1.0f);
+            shadow(G.x, G.z, 1.0f, 0.6f);
         }
-        const int core = int(pipsLit_ + 0.001f);
-        for (int k = 0; k < 10; ++k) {
-            const float a = kPi * (0.06f + 0.88f * float(k) / 9.0f);
-            PropDraw& p = nextProp();
-            p.mesh = kMeshPip;
-            p.model = translation(V3(lx - std::cos(a) * 1.27f, 0.0f, 0.2f - std::sin(a) * 0.93f));
-            const bool on = k < core;
-            p.tint = on ? V3(1.0f, 0.84f, 0.47f) : V3(0.2f, 0.22f, 0.38f);
-            p.glow = on ? 0.45f : 0.0f;
+    for (int k = 0; k < kMaxKnights; ++k) {
+        const Ally& K = w.knights[k];
+        if (!K.alive) continue;
+        put(ally_[kUKnights], kProgCreature, {K.x, 0, K.z}, 0, one, 0, one, 1.0f, t_ + float(k) * 0.13f, 2.0f);
+    }
+    if (const int r = w.rank(kUDrones)) {
+        const int nd2 = minv(kMaxDrones, int(kUpgrades[kUDrones].rate[minv(2, r - 1)]));
+        for (int d = 0; d < nd2; ++d) {
+            const float an = w.droneAngle + 6.2831853f * float(d) / float(nd2);
+            put(ally_[kUDrones], kProgStatic, {lx0 + 1.6f * std::cos(an), 1.6f + 0.1f * std::sin(t_ * 4 + float(d)), 2.2f + 1.2f * std::sin(an)}, an, one, 0, one, 1.2f);
         }
     }
-    for (int g = 0; g < def.gateCount && propCount_ < kMaxProps - 2; ++g) {  // posts that move: sliders, hoppers, breaths
-        const sim::Gate& G = def.gates[g];
-        if (!G.slides && G.breath <= 0) continue;
-        for (float sgn : {-1.0f, 1.0f}) {
-            PropDraw& p = nextProp();
-            p.mesh = G.kind == sim::kGateMul ? kMeshPostGood : kMeshPostBad;
-            p.model = translation(V3(w.gateX[g] + sgn * w.gateHw[g], 0, G.z));
-            p.glow = 1;
+    if (w.phoenixT >= 0) {
+        float px, pz;
+        if (w.phoenixT < 0.5f) px = -4.2f, pz = 1.0f + (face - 1.5f) * (w.phoenixT / 0.5f);
+        else px = 4.2f, pz = face - 0.5f - (face - 1.5f) * ((w.phoenixT - 0.5f) / 0.5f);
+        put(ally_[kUPhoenix], kProgCreature, {px, 2.2f, pz}, w.phoenixT < 0.5f ? 0.0f : 3.14159f, one * 1.4f, 0, one, 1.5f, t_, 1.0f);
+        spawn({px, 2.2f, pz}, {rr(-0.5f, 0.5f), 0.5f, w.phoenixT < 0.5f ? -2.0f : 2.0f}, {2.6f, 1.0f, 0.3f}, 1, 0.35f, 0, 0.6f);
+    }
+    // gates: posts, lintel, glass
+    int ng = 0;
+    for (int g = 0; g < w.def.gateCount; ++g) {
+        if (w.gateGone[g]) continue;
+        const Gate& G = w.def.gates[g];
+        const int kind = w.gateKindNow(g);
+        const float hw = w.gateHwNow(g);
+        const float gx = w.gateX[g] + w.m.gearOffset;
+        const float flash = gateFlash_[g];
+        const bool off = !w.gateWorking(g);
+        const int pk = clampv(kind, 0, kGateKinds - 1);
+        put(post_[pk], kProgStatic, {gx - hw - 0.1f, 0, G.z}, 0, one, flash * 0.3f, off ? V3{0.4f, 0.4f, 0.5f} : one, off ? 0.2f : 1.0f + flash);
+        put(post_[pk], kProgStatic, {gx + hw + 0.1f, 0, G.z}, 0, one, flash * 0.3f, off ? V3{0.4f, 0.4f, 0.5f} : one, off ? 0.2f : 1.0f + flash);
+        put(lintel_, kProgStatic, {gx, 2.05f, G.z}, 0, {2.0f * hw + 0.4f, 1, 1}, 0, one, off ? 0.2f : 1.0f + flash);
+        if (ng < Renderer::kMaxGlass) {
+            GlassInst& q = glass_[ng++];
+            const V3 c = lin(rgb(gateColor(kind)));
+            const bool gold = w.tickCount < w.gateGoldUntil[g];
+            const V3 cc = gold ? V3{1.4f, 1.0f, 0.3f} : c;
+            q.a[0] = gx, q.a[1] = G.z, q.a[2] = hw, q.a[3] = 2.0f;
+            q.col[0] = cc.x, q.col[1] = cc.y, q.col[2] = cc.z, q.col[3] = 1.0f;
+            q.info[0] = float(kind), q.info[1] = flash, q.info[2] = 1.0f, q.info[3] = off ? 1.0f : 0.0f;
         }
     }
-    for (int i = 0; i < def.snufferCount && propCount_ < kMaxProps; ++i) {
-        PropDraw& p = nextProp();
-        p.mesh = kMeshSnuffer;
-        p.model = translation(V3(w.snufferX[i], 0.08f * std::sin(tt * 3.0f + float(i)), def.snuffers[i].z));
-        p.glow = 1.0f + 1.5f * snufferFlare_[i];
+    // barriers (walls one metre a segment), bumpers, snuffers, rings, geodes
+    for (int b = 0; b < w.def.barrierCount; ++b) {
+        if (w.barrierHealth[b] <= 0) continue;
+        const Barrier& B = w.def.barriers[b];
+        const float x0 = B.x0 + w.barrierShift[b], x1 = B.x1 + w.barrierShift[b];
+        put(barrier_, kProgStatic, {(x0 + x1) * 0.5f, 0, B.z}, 0, {x1 - x0, 1, 1}, 0, one, 1.0f);
     }
-    // Geodes: the turning shell, the badge facing the camera, the plate; one that slipped past dims and sinks.
-    for (int g = 0; g < def.geodeCount && propCount_ + 3 <= kMaxProps; ++g) {
-        const sim::Geode& G = def.geodes[g];
-        const bool alive = w.geodeState[g] == sim::kGeodeAlive;
-        const bool sinking = !alive && (geodeEnd_[g] == 2 || geodeEnd_[g] == 3) && geodeEndT_[g] < 0.5f;
-        if (!alive && !sinking) continue;
-        const float x = alive ? w.geodeX[g] : geodeEndX_[g], z = alive ? w.geodeZ[g] : geodeEndZ_[g];
-        const float e = sinking ? geodeEndT_[g] / 0.5f : 0.0f;
-        const float y = 1.4f + 0.08f * std::sin(tt * 2.0f + float(g) * 1.7f) - 1.6f * e * e;
-        const float s = 1.2f * (G.radius / 0.9f) * (1.0f + 0.5f * (punchScale(geodePunch_[g]) - 1.0f)) * (1.0f - 0.4f * e);  // drawn a little larger than it touches
-        const float dim = sinking ? (geodeEnd_[g] == 3 ? 0.35f : 0.55f) * (1.0f - e) + 0.2f : 1.0f;
-        PropDraw& sh = nextProp();
-        sh.mesh = kMeshGeode;
-        sh.model = translation(V3(x, y, z)) * rotationY(tt * 0.6f + float(g) * 0.9f) * scaling(V3(s, s, s));
-        sh.tint = V3(1, 1, 1) * (dim * (1.0f + 0.5f * geodeFlash_[g]));
-        sh.glow = dim * (1.0f + geodeFlash_[g]);
-        PropDraw& bd = nextProp();
-        bd.mesh = kMeshBadge0 + G.boon;
-        bd.model = translation(V3(x, y, z)) * scaling(V3(s, s, s));
-        bd.tint = V3(dim, dim, dim);
-        bd.glow = 1.3f * dim;
-        if (alive && w.geodeShield[g] > 0) {
-            PropDraw& pl = nextProp();
-            pl.mesh = kMeshPlate;
-            pl.model = translation(V3(x + std::sin(tt * 90.0f + float(g)) * plateShake_[g] * 0.06f, 0, z - tune.plateGap));
-            pl.glow = 1.0f + plateShake_[g];
+    for (int b = 0; b < w.def.bumperCount; ++b) {
+        const Bumper& B = w.def.bumpers[b];
+        put(bumper_, kProgStatic, {B.x, 0, B.z}, 0, one * (B.r / 0.9f), 0, one, 1.0f);
+        shadow(B.x, B.z, B.r * 1.3f, 0.5f);
+    }
+    for (int k = 0; k < w.def.snufferCount; ++k) put(snuffer_, kProgStatic, {w.snufferX[k], 0.1f, w.def.snuffers[k].z}, t_ * 2.0f, one, 0, one, 1.0f);
+    for (int r = 0; r < w.def.ringCount; ++r)
+        if (w.ringState[r] == 1) put(ring_, kProgStatic, {w.def.rings[r].x, 0, w.def.rings[r].z}, 0, one, 0, one,
+                                     1.0f + float(double(w.ringCharge[r]) / double(maxv<i64>(1, w.def.rings[r].charge))) * 2.0f);
+    for (int g = 0; g < w.def.geodeCount; ++g) {
+        if (w.geodeState[g] != 1) continue;
+        const Geode& G = w.def.geodes[g];
+        const float bob = 0.6f + 0.15f * std::sin(t_ * 2.0f + float(g));
+        put(geode_[clampv(int(G.kind), 0, 5)], kProgStatic, {w.geodeX[g], bob, w.geodeZ[g]}, t_ * 0.7f + float(g), one * (G.radius / 0.9f), 0, one, 1.3f);
+        if (w.geodeShield[g] > 0) put(barrier_, kProgStatic, {w.geodeX[g], 0, w.geodeZ[g] - tune.plateGap}, 0, {tune.plateWidth, 0.8f, 0.6f}, 0, {0.8f, 0.9f, 1.2f}, 1.5f);
+        shadow(w.geodeX[g], w.geodeZ[g], 0.8f, 0.4f);
+    }
+    // enemies
+    for (int i = 0; i < w.e.n; ++i) {
+        if (w.e.hp[i] <= 0 && !(kEnemies[w.e.kind[i]].traits & kTHeads)) continue;
+        const int kind = w.e.kind[i];
+        const EnemyDef& D = kEnemies[kind];
+        if (w.e.state[i] == kEsBurrowed) {
+            if ((w.tickCount + i) % 6 == 0) spawn({w.e.x[i], 0.1f, w.e.z[i]}, {rr(-0.5f, 0.5f), 1.0f, 0}, {0.35f, 0.28f, 0.2f}, 0.7f, 0.25f, 6, 0.5f);
+            continue;
+        }
+        const float x = w.e.xp[i] + (w.e.x[i] - w.e.xp[i]) * a;
+        const float z = w.e.zp[i] + (w.e.z[i] - w.e.zp[i]) * a;
+        const float h = w.e.height[i];
+        const bool far = z > len * 0.62f || tier_ == 0;
+        const int mesh = creature_[kind][far ? 1 : 0] >= 0 ? creature_[kind][far ? 1 : 0] : creature_[kEGloom][0];
+        V3 tint = one;
+        float glow = 1.0f;
+        if (w.e.elite[i]) tint = {1.25f, 1.1f, 0.7f}, glow = 1.6f;
+        if (w.e.frozen[i] > 0) tint = {0.6f, 0.9f, 1.4f};
+        else if (w.e.chill[i] > 0) tint = tint * V3{0.8f, 0.95f, 1.2f};
+        if (w.e.burnT[i] > 0) tint = tint * V3{1.4f, 0.9f, 0.6f}, glow += 0.5f;
+        if (w.enemyPhased(i)) tint = tint * 0.35f, glow *= 0.5f;
+        if (w.enemyHidden(i)) tint = tint * 0.15f, glow = 0.2f;
+        const float scale = D.radius * 1.55f * (w.e.elite[i] ? 1.12f : 1.0f);
+        const float yaw = (D.verb == kVSideways) ? 1.5708f : 0.0f;
+        const float flash = (i < kMaxEnemies ? enemyFlash_[i] : 0.0f) * 0.6f;
+        const float rate = D.speed * 0.9f / maxv(0.3f, D.radius * 1.55f);
+        put(mesh, kProgCreature, {x, h, z}, yaw, one * scale, flash, tint, glow, t_ + float(w.e.seed[i]) * 0.07f, rate);
+        if (nd < Renderer::kMaxDecals / 2) shadow(x, z, D.radius * 1.2f, h > 0.4f ? 0.25f : 0.45f);
+    }
+    // ammunition that reads as an object
+    for (int i = 0; i < w.s.n; ++i) {
+        const int k = w.s.kind[i];
+        if (k == 0 || ammo_[k] < 0) continue;
+        const float x = w.s.xp[i] + (w.s.x[i] - w.s.xp[i]) * a;
+        const float z = w.s.zp[i] + (w.s.z[i] - w.s.zp[i]) * a;
+        float y = 0.6f;
+        if (k == kUMortar) {  // an arc to its landing point
+            const float dz = maxv(0.1f, w.s.tz[i] - w.s.z0[i]);
+            const float u = clampv((z - w.s.z0[i]) / dz, 0.0f, 1.0f);
+            y = 1.2f + 8.0f * u * (1.0f - u);
+        }
+        put(ammo_[k], kProgStatic, {x, y, z}, t_ * (k == kUSaw || k == kUGlaive ? 14.0f : 0.0f), one, 0, one, 1.5f);
+        if (n >= kInst - 64) break;
+    }
+    // the mountain and its parts
+    if (levelMountain_ >= 1 && mountain_[levelMountain_] >= 0 && w.m.form > 0) {
+        const std::vector<V3>& cc = chunkCentre_[levelMountain_];
+        const float stageGlow = float(stageShown_) * 0.25f + crackGlow_;
+        for (int c = 0; c < 48; ++c) {
+            const Chunk& k = chunk_[c];
+            const V3 centre = c < int(cc.size()) ? cc[c] : V3{0, 0, 0};
+            chunkOff_[c] = V4(k.off, k.angle);
+            chunkAxis_[c] = V4(k.axis.x + 1e-3f, k.axis.y, k.axis.z, k.broken ? 0.0f : stageGlow);
+            chunkC_[c] = V4(centre, k.broken ? k.scale : 1.0f);
+        }
+        const float mtTint = 1.0f;
+        put(mountain_[levelMountain_], kProgMountain, {w.m.driftX, 0, face}, 0, one, faceFlash_ * 0.08f, one * mtTint, 1.0f);
+        // mirages: two ghostly copies
+        for (int k = 0; k < w.m.moveCount; ++k)
+            if (w.m.moves[k].def.type == kMvMirage)
+                for (int s = -1; s <= 1; s += 2) put(mountain_[levelMountain_], kProgMountain, {w.m.driftX + float(s) * 7.0f, 0, face + 2.0f}, 0, one * 0.8f, 0, {0.5f, 0.45f, 0.6f}, 0.6f);
+        const int pt = kMountains[w.m.form].partType;
+        for (int p = 0; p < w.m.partCount; ++p) {
+            const Part& P = w.m.parts[p];
+            if (pt && part_[pt] >= 0) put(part_[pt], kProgStatic, {w.m.driftX + P.x, P.alive ? 1.2f : -1.5f, face - 0.4f}, 3.14159f, one * 1.2f, 0,
+                                          P.alive ? one : V3{0.3f, 0.3f, 0.3f}, P.alive ? 1.2f : 0.0f);
         }
     }
-    s.props = props_;
-    s.propCount = propCount_;
-    s.spireStage = def.kind == sim::kSiege || def.kind == sim::kBoss ? w.spireStage : 0;
-    s.spireGone = def.kind == sim::kTwins ? twinDown_[0] : w.result == sim::Result::Win;
-    s.spire2Gone = def.kind != sim::kTwins || twinDown_[1];
-    s.heartGain = 0.8f + 0.5f * pulse + spireFlash_;
-    for (int b = 0; b < sim::kMaxBarriers; ++b) {
-        s.barrierAlive[b] = b < def.barrierCount && w.barrierHealth[b] > 0;
-        const float sh = barrierShake_[b] * 0.06f;
-        // A sliding wall is drawn where it is (VARIETY_TECH 7: the offset the hit shake already uses).
-        s.barrierOffset[b] = V3((b < def.barrierCount ? w.barrierShift[b] : 0.0f) + std::sin(tt * 90.0f + float(b)) * sh, 0, 0);
+    // the world's props in the distance
+    for (int k = 0; k < 10; ++k) {
+        const float side = (k & 1) ? 1.0f : -1.0f;
+        const float z = 6.0f + float(k) * (len / 9.0f);
+        const float x = side * (11.0f + 4.0f * float((k * 7) % 3));
+        const float y = -2.0f + 2.5f * float((k * 5) % 4) + 0.4f * std::sin(t_ * 0.4f + float(k));
+        put(prop_[k % 3], kProgStatic, {x, y, z}, float(k) * 1.3f + t_ * 0.03f, one * (1.2f + 0.3f * float(k % 3)), 0, one, 1.0f);
     }
-    s.emissiveGain = 1.0f;
-
-    // Labels win: drawn after every unit (TECH_SPEC 5.3), never smaller than tune.labelMinFrac of the frame.
-    labels.clear();
-    minLabelCapPx = minLabelStrokePx = 1e9f;
-    if (showLabels && tune.labels > 0) {
-        char buf[32];
-        const int golden = goldenGate(w);
-        for (int g = 0; g < def.gateCount; ++g) {
-            const sim::Gate& G = def.gates[g];
-            const V3 col = G.kind == sim::kGateMul ? gp->good : gp->bad;
-            // KINDLE: a multiply gate shows its new factor once the run up the lane has reached its row.
-            const bool kindled = w.kindle && G.kind == sim::kGateMul && (kindleT_ < 0 || G.row < kindleRow_);
-            int k = kindled ? minv(int(tune.kindleMax), int(G.k) + 1) : int(G.k);
-            if (g == golden) k += int(tune.goldenExtra);  // GOLDEN GATE: two more, in gold
-            label(gateLabel(G, buf, sizeof buf, k), V3(w.gateX[g], 1.95f, G.z - 0.05f), 1.45f, g == golden ? V3(0.45f, 0.25f, 0.02f) : col * 0.2f,
-                  gatePunch_[g], labels);
+    // ---- group the instances by mesh into draws (a counting pass; no allocation)
+    int counts[Renderer::kMaxMeshes] = {};
+    for (int i = 0; i < n; ++i) ++counts[clampv(instMesh_[i], 0, Renderer::kMaxMeshes - 1)];
+    int start[Renderer::kMaxMeshes];
+    int acc = 0;
+    for (int m = 0; m < Renderer::kMaxMeshes; ++m) start[m] = acc, acc += counts[m];
+    int cursor[Renderer::kMaxMeshes];
+    std::memcpy(cursor, start, sizeof cursor);
+    u8 progOf[Renderer::kMaxMeshes] = {};
+    for (int i = 0; i < n; ++i) {
+        const int m = clampv(instMesh_[i], 0, Renderer::kMaxMeshes - 1);
+        sorted_[cursor[m]++] = inst_[i];
+        progOf[m] = instProg_[i];
+    }
+    int ndr = 0;
+    for (int m = 0; m < Renderer::kMaxMeshes; ++m) {
+        if (!counts[m]) continue;
+        MeshDraw& d = draws_[ndr++];
+        d.mesh = m;
+        d.first = start[m];
+        d.count = counts[m];
+        d.prog = progOf[m];
+        d.rig = nullptr;
+        if (d.prog == kProgCreature) {
+            for (int k = 0; k < kEKindsTotal; ++k)
+                if (creature_[k][0] == m || creature_[k][1] == m) d.rig = &rig_[k];
+            for (int u = 0; u < kUCount; ++u)
+                if (ally_[u] == m) d.rig = &allyRig_[u];
         }
-        for (int b = 0; b < def.barrierCount; ++b) {
-            if (w.barrierHealth[b] <= 0) continue;
-            const sim::Barrier& B = def.barriers[b];
-            std::snprintf(buf, sizeof buf, "%d", int(w.barrierHealth[b]));
-            // Spans of one wall (The tollgate's five, a toll road's three) take turns high and low, so narrow neighbours'
-            // numbers do not run together.
-            int rank = 0;
-            for (int o = 0; o < def.barrierCount; ++o)
-                rank += o != b && std::fabs(def.barriers[o].z - B.z) < 0.5f && def.barriers[o].x0 < B.x0 ? 1 : 0;
-            label(buf, V3((B.x0 + B.x1) * 0.5f + w.barrierShift[b], rank % 2 ? 1.9f : 0.85f, B.z - 0.3f), 1.1f, gp->spireDark,
-                  barrierPunch_[b], labels);
+    }
+    fd.inst = sorted_;
+    fd.instCount = n;
+    fd.draws = draws_;
+    fd.drawCount = ndr;
+    fd.chunkOff = chunkOff_;
+    fd.chunkAxis = chunkAxis_;
+    fd.chunkC = chunkC_;
+    // ---- shots
+    int ns = 0;
+    const V3 flood = lin(look.flood);
+    for (int i = 0; i < w.s.n && ns < Renderer::kMaxShots; ++i) {
+        const float x = w.s.xp[i] + (w.s.x[i] - w.s.xp[i]) * a;
+        const float z = w.s.zp[i] + (w.s.z[i] - w.s.zp[i]) * a;
+        V3 col;
+        float size, shape;
+        shotLook(w.s.kind[i], flood, col, size, shape);
+        const i64 rel = w.s.power[i] / maxv<i64>(1, w.def.P);
+        const float tier = rel < 10 ? 0.0f : rel < 100 ? 1.0f : rel < 1000 ? 2.0f : rel < 10000 ? 3.0f : 4.0f;
+        if (w.s.kind[i] == 0) size *= 1.0f + 0.28f * tier;
+        if (w.s.state[i] & kSsStar) col = {2.6f, 2.0f, 0.8f}, shape = 3, size *= 1.4f;
+        if (w.s.state[i] & kSsComet) col = {2.6f, 2.4f, 1.6f}, size = 0.9f;
+        if (w.s.state[i] & kSsBurn) col = col * V3{1.2f, 0.85f, 0.6f};
+        float y = 0.55f;
+        // a wisp leaves the lantern's lens in an arc that lands a few metres on
+        const float d0 = maxv(z - kMuzzleZ, 0.0f) / 4.5f;
+        if (d0 < 1.0f && w.s.kind[i] == 0) y += 0.85f * (1.0f - d0 * d0);
+        if (w.s.kind[i] == kUMortar) {
+            const float dz = maxv(0.1f, w.s.tz[i] - w.s.z0[i]);
+            const float u = clampv((z - w.s.z0[i]) / dz, 0.0f, 1.0f);
+            y = 1.2f + 8.0f * u * (1.0f - u);
         }
-        for (int i = 0; i < w.g.n; ++i) {
-            if (!(w.g.flags[i] & sim::kBrute)) continue;
-            std::snprintf(buf, sizeof buf, "%d", int(w.g.power[i]));
-            label(buf, V3(w.g.x[i], 1.75f, w.g.z[i]), 0.9f, gp->gloomRim, 0, labels);
+        ShotInst& q = shots_[ns++];
+        q.pos[0] = x, q.pos[1] = y, q.pos[2] = z, q.pos[3] = size;
+        q.col[0] = col.x, q.col[1] = col.y, q.col[2] = col.z, q.col[3] = 0.5f;
+        q.vel[0] = (w.s.x[i] - w.s.xp[i]) * 60.0f, q.vel[1] = 0, q.vel[2] = (w.s.z[i] - w.s.zp[i]) * 60.0f, q.vel[3] = shape;
+    }
+    // the mountain's bubble and the pearl guards' bubbles as soft discs of light
+    if (w.m.bubble > 0 && ns < Renderer::kMaxShots) {
+        ShotInst& q = shots_[ns++];
+        q.pos[0] = w.m.driftX, q.pos[1] = 6.0f, q.pos[2] = face + 1.0f, q.pos[3] = 9.0f;
+        q.col[0] = 0.25f, q.col[1] = 0.25f, q.col[2] = 0.32f, q.col[3] = 0.05f;
+        q.vel[0] = q.vel[1] = q.vel[2] = 0, q.vel[3] = 0;
+    }
+    for (int i = 0; i < w.e.n && ns < Renderer::kMaxShots; ++i) {
+        if (!(kEnemies[w.e.kind[i]].traits & kTBubble) || w.e.shield[i] <= 0) continue;
+        ShotInst& q = shots_[ns++];
+        q.pos[0] = w.e.x[i], q.pos[1] = 0.9f, q.pos[2] = w.e.z[i], q.pos[3] = kEnemies[w.e.kind[i]].p[0];
+        q.col[0] = 0.22f, q.col[1] = 0.24f, q.col[2] = 0.3f, q.col[3] = 0.05f;
+        q.vel[0] = q.vel[1] = q.vel[2] = 0, q.vel[3] = 0;
+    }
+    // TIME WARP tints the enemy; SINGULARITY's hole
+    if (w.tickCount < w.singUntil && ns < Renderer::kMaxShots) {
+        ShotInst& q = shots_[ns++];
+        q.pos[0] = w.singX, q.pos[1] = 0.8f, q.pos[2] = w.singZ, q.pos[3] = 2.2f;
+        q.col[0] = 0.6f, q.col[1] = 0.2f, q.col[2] = 1.2f, q.col[3] = 0.15f;
+        q.vel[0] = q.vel[1] = q.vel[2] = 0, q.vel[3] = 0;
+    }
+    fd.shots = shots_;
+    fd.shotCount = ns;
+    // ---- decals after the shadows: warnings, pools, mines
+    fd.shadowDecals = nd;
+    for (int k = 0; k < kMaxStrikes && nd < Renderer::kMaxDecals; ++k) {
+        const Strike& S = w.strikes[k];
+        if (!S.alive) continue;
+        DecalInst& d = decals_[nd++];
+        d.pos[0] = S.x, d.pos[1] = S.z, d.pos[2] = d.pos[3] = S.r;
+        const V3 c = S.kind == kStLightning ? V3{2.0f, 2.0f, 0.6f} : S.kind == kStShell ? V3{2.0f, 0.6f, 0.2f} : V3{2.2f, 0.5f, 0.2f};
+        d.col[0] = c.x, d.col[1] = c.y, d.col[2] = c.z, d.col[3] = 1;
+        d.info[0] = 1, d.info[1] = clampv(1.0f - S.warn / 2.0f, 0.0f, 1.0f), d.info[2] = 0, d.info[3] = float(k);
+    }
+    for (int k = 0; k < kMaxPools && nd < Renderer::kMaxDecals; ++k) {
+        const Pool& P = w.pools[k];
+        if (!P.alive) continue;
+        DecalInst& d = decals_[nd++];
+        d.pos[0] = P.x, d.pos[1] = P.z, d.pos[2] = d.pos[3] = P.r;
+        V3 c{2.4f, 0.6f, 0.1f};
+        switch (P.kind) {
+            case kPoolAcid: c = {0.4f, 1.6f, 0.3f}; break;
+            case kPoolFrost: c = {0.5f, 1.0f, 1.6f}; break;
+            case kPoolTimeMine: c = {0.3f, 1.4f, 1.3f}; break;
+            case kPoolSpore: c = {0.8f, 1.4f, 0.3f}; break;
+            case kPoolCrater: c = {1.8f, 0.6f, 0.15f}; break;
+            case kPoolTrail: c = {1.6f, 0.5f, 0.1f}; break;
+            default: break;
         }
-        for (int g = 0; g < def.geodeCount; ++g) {
-            if (w.geodeState[g] != sim::kGeodeAlive) continue;
-            const float x = w.geodeX[g], z = w.geodeZ[g];
-            formatThousands(int(w.geodeHp[g]), buf, sizeof buf);
-            label(buf, V3(x, 2.75f, z), 1.0f, V3(0.05f, 0.3f, 0.34f), geodePunch_[g], labels);
-            if (w.geodeShield[g] > 0) {
-                formatThousands(int(w.geodeShield[g]), buf, sizeof buf);
-                label(buf, V3(x, 0.75f, z - tune.plateGap - 0.3f), 0.95f, gp->spireDark, plateShake_[g], labels);
+        d.col[0] = c.x, d.col[1] = c.y, d.col[2] = c.z, d.col[3] = minv(1.0f, P.life);
+        d.info[0] = 2, d.info[1] = 0, d.info[2] = 0, d.info[3] = float(k);
+    }
+    for (int k = 0; k < w.mineCount && nd < Renderer::kMaxDecals; ++k) {
+        DecalInst& d = decals_[nd++];
+        d.pos[0] = w.mines[k].x, d.pos[1] = w.mines[k].z, d.pos[2] = d.pos[3] = 0.6f;
+        d.col[0] = 2.0f, d.col[1] = 0.3f, d.col[2] = 0.3f, d.col[3] = 1;
+        d.info[0] = 3, d.info[1] = 0, d.info[2] = 0.05f, d.info[3] = float(k) * 0.37f;
+    }
+    // the lantern's glow on the lane
+    if (nd < Renderer::kMaxDecals) {
+        DecalInst& d = decals_[nd++];
+        d.pos[0] = lx0, d.pos[1] = 0.6f, d.pos[2] = 2.2f, d.pos[3] = 2.0f;
+        d.col[0] = flood.x * 0.5f, d.col[1] = flood.y * 0.5f, d.col[2] = flood.z * 0.5f, d.col[3] = 1;
+        d.info[0] = 4, d.info[1] = 0, d.info[2] = 0.01f, d.info[3] = 0;
+    }
+    fd.decals = decals_;
+    fd.decalCount = nd;
+    // ---- ribbons
+    int nr = 0;
+    for (const Beam& b : beams_) {
+        if (b.t >= b.life || nr >= Renderer::kMaxRibbons) continue;
+        RibbonInst& q = ribbons_[nr++];
+        q.a[0] = b.a.x, q.a[1] = b.a.y, q.a[2] = b.a.z, q.a[3] = b.width * (1.0f - 0.5f * b.t / maxv(0.01f, b.life));
+        q.b[0] = b.b.x, q.b[1] = b.b.y, q.b[2] = b.b.z, q.b[3] = b.jitter;
+        q.col[0] = b.col.x, q.col[1] = b.col.y, q.col[2] = b.col.z, q.col[3] = 1;
+        q.info[0] = float(b.kind), q.info[1] = float(nr), q.info[2] = b.t / maxv(0.01f, b.life), q.info[3] = 0;
+    }
+    fd.ribbons = ribbons_;
+    fd.ribbonCount = nr;
+    // ---- mountain shields as glass: the citadel's ring, the prism's facets, the shell
+    for (int k = 0; k < w.m.moveCount && ng < Renderer::kMaxGlass - 6; ++k) {
+        const ActiveMove& A = w.m.moves[k];
+        if (A.def.type == kMvRing) {
+            // the ring's solid stretches between its gaps
+            const int gaps = int(A.def.p[0]);
+            for (int s = 0; s < 10; ++s) {
+                const float x = -4.5f + float(s);
+                bool gap = false;
+                for (int q = 0; q < gaps; ++q) {
+                    float c = std::fmod(w.m.ringPos + float(q) * 10.0f / A.def.p[0], 10.0f);
+                    if (c < 0) c += 10.0f;
+                    if (std::fabs(x - (c - 5.0f)) < A.s * 0.5f) gap = true;
+                }
+                if (gap) continue;
+                GlassInst& q = glass_[ng++];
+                q.a[0] = x + w.m.driftX, q.a[1] = face - 1.0f, q.a[2] = 0.5f, q.a[3] = 5.0f;
+                q.col[0] = 0.5f, q.col[1] = 1.0f, q.col[2] = 1.6f, q.col[3] = 1.2f;
+                q.info[0] = 0, q.info[1] = 0, q.info[2] = 2.0f, q.info[3] = 0;
+                if (ng >= Renderer::kMaxGlass) break;
             }
-        }
-        const float zc = def.len + 1.4f;
-        if (w.result != sim::Result::Win && (def.kind == sim::kSiege || def.kind == sim::kBoss)) {
-            formatThousands(int(w.spire), buf, sizeof buf);
-            label(buf, V3(0, 2.6f, zc - 1.4f * 0.87f * (1.0f - 2.6f / 6.3f) - 0.3f), 1.7f, gp->spireDark, spirePunch_, labels);
-        } else if (def.kind == sim::kTwins) {
-            for (int s = 0; s < 2; ++s) {
-                const i32 hp = s == 0 ? w.spire : w.spire2;
-                if (hp <= 0) continue;
-                formatThousands(int(hp), buf, sizeof buf);
-                // Each grows outward from the middle, so two six-figure goals never run into one number.
-                label(buf, V3(s == 0 ? -0.4f : 0.4f, 2.2f, zc - 0.9f), 1.1f, gp->spireDark, spirePunch_, labels, 1.0f,
-                      s == 0 ? Align::Right : Align::Left);
+        } else if (A.def.type == kMvPrism) {
+            const int facets = int(A.def.p[0]);
+            for (int f = 0; f < facets && ng < Renderer::kMaxGlass; ++f) {
+                GlassInst& q = glass_[ng++];
+                const float wF = 10.0f / float(facets);
+                q.a[0] = -5.0f + wF * (float(f) + 0.5f) + w.m.driftX, q.a[1] = face - 0.6f, q.a[2] = wF * 0.45f, q.a[3] = 6.0f;
+                const bool lit = f == w.m.prismLit;
+                q.col[0] = lit ? 2.0f : 0.4f, q.col[1] = lit ? 1.2f : 0.4f, q.col[2] = lit ? 2.4f : 0.6f, q.col[3] = lit ? 1.4f : 0.6f;
+                q.info[0] = 0, q.info[1] = lit ? 0.3f : 0.0f, q.info[2] = 1.0f, q.info[3] = 0;
             }
-        } else if (def.kind == sim::kColossus && w.colossusOut && w.spire > 0) {
-            formatThousands(int(w.spire), buf, sizeof buf);
-            label(buf, V3(w.colossusX, 4.6f, w.colossusZ), 1.5f, gp->gloomRim, spirePunch_, labels);
-        }
-        for (int c = 0; c < w.cubCount; ++c) {
-            if (w.cubHp[c] <= 0) continue;
-            formatThousands(int(w.cubHp[c]), buf, sizeof buf);
-            label(buf, V3(w.cubX[c], 2.9f, w.cubZ[c]), 1.1f, gp->gloomRim, 0, labels);
+        } else if (A.def.type == kMvShell && !w.m.shellOpen && ng < Renderer::kMaxGlass) {
+            GlassInst& q = glass_[ng++];
+            q.a[0] = w.m.driftX, q.a[1] = face - 0.5f, q.a[2] = 5.0f, q.a[3] = 8.0f;
+            q.col[0] = 0.6f, q.col[1] = 0.5f, q.col[2] = 0.5f, q.col[3] = 1.0f;
+            q.info[0] = 0, q.info[1] = 0, q.info[2] = 0.5f, q.info[3] = 0;
         }
     }
-    s.labels = &labels;
+    fd.glass = glass_;
+    fd.glassCount = ng;
+    fd.fx = fx_;
+    fd.fxCapacity = kFx;
+    fd.fxDirty = fxDirty_;
+    fxDirty_ = false;
+    // ---- the composite: the world's grade, the dawn
+    CompositeParams& cp = fd.comp;
+    cp.exposure = look.exposure * (1.0f + 0.25f * dawnK);
+    cp.bloomStrength = look.bloom;
+    cp.saturation = look.saturation;
+    cp.contrast = look.contrast;
+    cp.shadowTint = look.shadowTint;
+    cp.highlightTint = look.highlightTint;
+    cp.vignette = look.vignette;
+    cp.grain = tier_ == 0 ? 0.0f : 1.2f;
+    cp.bloomLevels = tier_ == 0 ? 4 : tier_ == 1 ? 5 : 6;
+    cp.fxaa = tier_ > 0;
+    cp.aberrationPx = 0;
+    for (auto& s : cp.shock) s[3] = 0;
+    // ---- labels in the world: gates, geodes, walls, big enemies, parts, numbers
+    if (!labelsOn) return;
+    const float base = L.px(20.0f);
+    char buf[32];
+    auto label = [&](V3 p, const char* s, u32 color, float size) {
+        float sx, sy;
+        if (cam.project(p, sx, sy) <= 0) return;
+        labels.text(s, sx, sy, size, rgba(color), rgba(0x0A0814), size * 0.12f, Align::Center, true, size * 0.15f);
+    };
+    for (int g = 0; g < w.def.gateCount; ++g) {
+        if (w.gateGone[g]) continue;
+        const Gate& G = w.def.gates[g];
+        const int kind = w.gateKindNow(g);
+        const float f = w.gateFactorShown(g);
+        switch (kind) {
+            case kGMystery: std::snprintf(buf, sizeof buf, "?"); break;
+            case kGDiv: std::snprintf(buf, sizeof buf, "\xC3\xB7%d", int(f)); break;
+            case kGHeavy: std::snprintf(buf, sizeof buf, "\xE2\x96\xB2%d", int(f)); break;
+            case kGReservoir: {
+                char s[16];
+                formatShort((long long)f, s, sizeof s);
+                std::snprintf(buf, sizeof buf, "+%s", s);
+                break;
+            }
+            default: std::snprintf(buf, sizeof buf, "\xC3\x97%d", int(f)); break;
+        }
+        const float px = cam.pixelsPerMetre({w.gateX[g], 1.0f, G.z});
+        const float size = clampv(px * 0.75f, base, base * 2.6f) * (1.0f + 0.25f * gateFlash_[g]);
+        label({w.gateX[g] + w.m.gearOffset, 1.15f, G.z}, buf, gateColor(kind) | 0x202020, size);
+    }
+    for (int g = 0; g < w.def.geodeCount; ++g) {
+        if (w.geodeState[g] != 1) continue;
+        formatShort(w.geodeShield[g] > 0 ? w.geodeShield[g] : w.geodeHp[g], buf, sizeof buf);
+        label({w.geodeX[g], 1.9f, w.geodeZ[g]}, buf, w.geodeShield[g] > 0 ? 0xA0D8FF : 0xFFFFFF, base * 0.9f);
+        label({w.geodeX[g], 2.6f, w.geodeZ[g]}, kUpgrades[w.def.geodes[g].upgrade].name, 0xFFE070, base * 0.65f);
+    }
+    for (int r = 0; r < w.def.ringCount; ++r) {
+        if (w.ringState[r] != 1) continue;
+        formatShort(maxv<i64>(0, w.def.rings[r].charge - w.ringCharge[r]), buf, sizeof buf);
+        label({w.def.rings[r].x, 2.8f, w.def.rings[r].z}, buf, 0xFFE070, base * 0.85f);
+        label({w.def.rings[r].x, 3.4f, w.def.rings[r].z}, kUpgrades[w.def.rings[r].upgrade].name, 0xFFE070, base * 0.6f);
+    }
+    for (int b = 0; b < w.def.barrierCount; ++b) {
+        if (w.barrierHealth[b] <= 0) continue;
+        const Barrier& B = w.def.barriers[b];
+        formatShort(w.barrierHealth[b], buf, sizeof buf);
+        label({(B.x0 + B.x1) * 0.5f + w.barrierShift[b], 1.9f, B.z}, buf, 0xFFFFFF, base * 0.85f);
+    }
+    for (int i = 0; i < w.e.n; ++i) {
+        const EnemyDef& D = kEnemies[w.e.kind[i]];
+        if (!(D.traits & kTBig) && !w.e.elite[i] && D.verb != kVCarry) continue;
+        if (w.enemyHidden(i) || w.e.hp[i] <= 0) continue;
+        formatShort(w.e.hp[i] + w.e.hp2[i] + w.e.hp3[i] + w.e.shield[i], buf, sizeof buf);
+        label({w.e.x[i], w.e.height[i] + creatureHeight(w.e.kind[i]) * D.radius * 1.4f + 0.4f, w.e.z[i]}, buf, w.e.elite[i] ? 0xFFD060 : 0xFFFFFF, base * 0.75f);
+    }
+    for (int p = 0; p < w.m.partCount; ++p) {
+        const Part& P = w.m.parts[p];
+        if (!P.alive) continue;
+        formatShort(P.hp, buf, sizeof buf);
+        label({w.m.driftX + P.x, 4.2f, face - 0.4f}, buf, 0xFFB0A0, base * 0.8f);
+    }
+    for (const Number& nm : nums_) {
+        if (nm.t > 1.0f) continue;
+        formatShort(nm.v, buf, sizeof buf);
+        label({nm.x, nm.y + nm.t * 1.5f, nm.z}, buf, nm.color, base * nm.size * (1.0f - nm.t * 0.3f));
+    }
 }
 
 }  // namespace g2
