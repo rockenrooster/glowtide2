@@ -456,7 +456,9 @@ void Game::drawSettings(float dt) {
                   rgba(kWhite, 40), L.px(1));
     float y = L.top() + L.px(40);
     ui_.text("SETTINGS", L.cx(), y, 30, kWhite);
-    const float rowH = 52, gap = usable / L.dp > 760 ? 10.0f : 6.0f;
+    // A short screen (under 700 dp) pairs the four short switches two to a row.
+    const bool compact = usable / L.dp < 700.0f;
+    const float rowH = compact ? 48 : 52, gap = usable / L.dp > 760 ? 10.0f : 8.0f;
     y += L.px(50);
     bool changed = false;
     struct Sw {
@@ -465,7 +467,17 @@ void Game::drawSettings(float dt) {
     } sws[] = {{"SOUND", &save_.sound},           {"MUSIC", &save_.music},
                {"HAPTICS", &save_.haptics},       {"AUTO-FIRE", &save_.autoFire},
                {"REDUCE FLASHING", &save_.reduceFlashing}, {"DAMAGE NUMBERS", &save_.damageNumbers}};
-    for (Sw& s : sws) {
+    for (int i = 0; i < 6; ++i) {
+        Sw& s = sws[i];
+        if (compact && i < 4) {
+            const float half = (330.0f - 10.0f) * 0.5f;
+            const float x0 = L.cx() - L.px(165) + float(i % 2) * L.px(half + 10.0f);
+            const float room = L.px(half - 56 - 46);
+            const float scale = minv(1.0f, room / maxv(1.0f, UiBatch::textWidth(s.name, L.px(19))));
+            if (ui_.toggle(s.name, {x0, y - L.px(rowH * 0.5f), L.px(half), L.px(rowH)}, *s.v, scale)) changed = true;
+            if (i % 2 == 1) y += L.px(rowH + gap);
+            continue;
+        }
         if (ui_.toggle(s.name, centered(L, y, 330, rowH), *s.v)) changed = true;
         y += L.px(rowH + gap);
     }
@@ -516,10 +528,12 @@ void Game::drawSettings(float dt) {
     else std::snprintf(ver, sizeof ver, "VERSION %s (%s)", G2_VERSION, G2_COMMIT);
     for (char* c = ver; *c; ++c) *c = char(std::toupper(static_cast<unsigned char>(*c)));
     ui_.text(ver, L.cx(), y, 14, kMuted);
-    y += L.px(20);
-    ui_.text("ART, SOUND AND MUSIC MADE IN CODE", L.cx(), y, 14, kMuted);
-    y += L.px(20);
-    ui_.text("FONT ROBOTO (APACHE 2.0)  SDL 3 (ZLIB)", L.cx(), y, 14, kMuted);
+    if (!compact) {
+        y += L.px(20);
+        ui_.text("ART, SOUND AND MUSIC MADE IN CODE", L.cx(), y, 14, kMuted);
+        y += L.px(20);
+        ui_.text("FONT ROBOTO (APACHE 2.0)  SDL 3 (ZLIB)", L.cx(), y, 14, kMuted);
+    }
     const float backY = minv(L.bottom() - L.px(44), y + L.px(60));
     if (ui_.button("BACK", centered(L, backY, 220, 56), Ui::kPrimary)) {
         feedback_.uiTap();
@@ -549,15 +563,17 @@ void Game::drawLevels() {
         feedback_.uiTap();
         levelsWorld_ = (wI + 1) % kWorlds;
     }
-    // The ten lands: each lights up as its Titan falls.
+    // The ten lands: each lights up as its Titan falls (left out on a short screen: the grid needs the room).
     y += L.px(62);
-    for (int k = 0; k < kWorlds; ++k) {
-        const float x = L.cx() + (float(k) - 4.5f) * L.px(26);
-        const bool freed = save_.starsOf((k + 1) * kLevelsPerWorld) > 0;
-        const float r = k == wI ? L.px(9) : L.px(6);
-        uiBatch_.rect(x, y, r * 2, r * 2, r, rgba(freed ? kGold : 0x3A3A66), k == wI ? rgba(kWhite) : Rgba{0, 0, 0, 0}, L.px(2));
+    if (usable / L.dp >= 620.0f) {
+        for (int k = 0; k < kWorlds; ++k) {
+            const float x = L.cx() + (float(k) - 4.5f) * L.px(26);
+            const bool freed = save_.starsOf((k + 1) * kLevelsPerWorld) > 0;
+            const float r = k == wI ? L.px(9) : L.px(6);
+            uiBatch_.rect(x, y, r * 2, r * 2, r, rgba(freed ? kGold : 0x3A3A66), k == wI ? rgba(kWhite) : Rgba{0, 0, 0, 0}, L.px(2));
+        }
+        y += L.px(34);
     }
-    y += L.px(34);
     const float halfW = L.px(110);
     if (ui_.button("1-30", {L.cx() - halfW - L.px(5), y - L.px(24), halfW, L.px(48)}, levelsPage_ == 0 ? Ui::kPrimary : Ui::kSecondary, 0.8f)) {
         feedback_.uiTap();
@@ -670,12 +686,17 @@ void Game::drawArmory(float dt) {
     char lines[2][64];
     const int nl = wrapLines(line, L.px(15), L.right() - L.left() - L.px(48), lines, 2);
     for (int i = 0; i < nl; ++i) ui_.text(lines[i], L.cx(), y + L.px(50) + float(i) * L.px(19), 15, 0xD8D8F0);
-    // The grid: twenty-five a page, five a row.
+    // The grid: five a row, as many rows (five at most) as fit 48 dp tiles; pages of what fits.
     const float gap = L.px(8);
-    const float cell = minv(L.px(52), minv((L.right() - L.left() - L.px(48) - 4 * gap) / 5.0f, (bottomBar - (y + L.px(96)) - 4 * gap) / 5.0f));
+    const float gridH = bottomBar - (y + L.px(96));
+    const int rows = clampv(int((gridH + gap) / (L.px(48) + gap)), 2, 5), perPage = rows * 5;
+    const int pages = (50 + perPage - 1) / perPage;
+    armoryPage_ = clampv(armoryPage_, 0, pages - 1);
+    const float cell = minv(L.px(52), minv((L.right() - L.left() - L.px(48) - 4 * gap) / 5.0f, (gridH - float(rows - 1) * gap) / float(rows)));
     const float gw = 5 * cell + 4 * gap, gx0 = L.cx() - gw * 0.5f, gy0 = y + L.px(94);
-    for (int i = 0; i < 25; ++i) {
-        const int id = armoryPage_ * 25 + i + 1;
+    for (int i = 0; i < perPage; ++i) {
+        const int id = armoryPage_ * perPage + i + 1;
+        if (id > 50) break;
         const Rect r{gx0 + float(i % 5) * (cell + gap), gy0 + float(i / 5) * (cell + gap), cell, cell};
         char lab[8];
         std::snprintf(lab, sizeof lab, "#A%d", id);
@@ -695,9 +716,14 @@ void Game::drawArmory(float dt) {
         }
     }
     const float by = L.bottom() - L.px(40);
-    if (ui_.button(armoryPage_ ? "1-25" : "26-50", {L.left() + L.px(20), by - L.px(28), L.px(100), L.px(56)}, Ui::kSecondary, 0.8f)) {
-        feedback_.uiTap();
-        armoryPage_ = 1 - armoryPage_;
+    {  // the next page's range
+        const int nextPage = (armoryPage_ + 1) % pages;
+        char lab[12];
+        std::snprintf(lab, sizeof lab, "%d-%d", nextPage * perPage + 1, minv(50, (nextPage + 1) * perPage));
+        if (ui_.button(lab, {L.left() + L.px(20), by - L.px(28), L.px(100), L.px(56)}, Ui::kSecondary, 0.8f)) {
+            feedback_.uiTap();
+            armoryPage_ = nextPage;
+        }
     }
     if (ui_.button("BACK", {L.right() - L.px(20) - L.px(150), by - L.px(28), L.px(150), L.px(56)}, Ui::kPrimary)) {
         feedback_.uiTap();

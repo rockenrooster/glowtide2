@@ -141,12 +141,12 @@ bool Ui::button(const char* label, const Rect& r, Style style, float textScale) 
     return fired;
 }
 
-bool Ui::toggle(const char* label, const Rect& r, bool& value) {
+bool Ui::toggle(const char* label, const Rect& r, bool& value, float textScale) {
     const bool pressed = hot(r, label);
     const u32 fill = pressed ? kWhite : kInk;
     batch->rect(r.cx(), r.cy(), r.w * (pressed ? 0.97f : 1.0f), r.h * (pressed ? 0.94f : 1.0f), L.px(16), rgba(fill, u8(225 * opacity)),
                 rgba(kWhite, u8(60 * opacity)), L.px(1));
-    const float size = L.px(19);
+    const float size = L.px(19) * textScale;
     const float tw = batch->text(label, r.x + L.px(18), r.cy(), size, rgba(pressed ? kInk : kWhite, u8(255 * opacity)), rgba(kInk, 0), 0,
                                  Align::Left);
     // The switch: a pill with a knob, aqua when on.

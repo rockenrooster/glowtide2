@@ -26,7 +26,7 @@ public:
 
     enum Style { kPrimary, kSecondary, kRound };
     bool button(const char* label, const Rect& r, Style style = kSecondary, float textScale = 1.0f);
-    bool toggle(const char* label, const Rect& r, bool& value);
+    bool toggle(const char* label, const Rect& r, bool& value, float textScale = 1.0f);
     // Fires once after being held for `seconds`; `progress` 0..1 while held.
     bool holdButton(const char* label, const Rect& r, float seconds, float dt, float& progress);
     void text(const char* s, float x, float y, float sizeDp, u32 color, Align align = Align::Center, float alpha = 1.0f);
