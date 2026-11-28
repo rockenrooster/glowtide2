@@ -1132,8 +1132,8 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
             default: std::snprintf(buf, sizeof buf, "\xC3\x97%d", int(f)); break;
         }
         const float px = cam.pixelsPerMetre({w.gateX[g], 1.0f, G.z});
-        const float size = clampv(px * 0.75f, base, base * 2.6f) * (1.0f + 0.25f * gateFlash_[g]);
-        label({w.gateX[g] + w.m.gearOffset, 1.15f, G.z}, buf, gateColor(kind) | 0x202020, size);
+        const float size = clampv(px * 1.05f, base * 1.1f, base * 3.0f) * (1.0f + 0.25f * gateFlash_[g]);
+        label({w.gateX[g] + w.m.gearOffset, 1.15f, G.z}, buf, (gateColor(kind) >> 2 & 0x3F3F3F) + 0xC0C0C0, size);  // near-white, a hint of the kind
         if (kind == kGHeavy) label({w.gateX[g] + w.m.gearOffset, 0.5f, G.z}, "HEAVY", 0xFFD870, maxv(base * 0.8f, size * 0.42f));
     }
     for (int g = 0; g < w.def.geodeCount; ++g) {
