@@ -10,7 +10,10 @@ namespace g2::sim {
 enum Recipe : u8 {
     kRTerraces, kRFunnel, kRTwinRivers, kRChecker, kRVault, kRTollRoad, kRPendulum, kRStagger, kRIslands, kRCrossfire,
     kRHeavyOrWide, kRBigOne, kRReservoirRun, kRHopscotch, kRGateWar, kRBreathing, kRNarrows, kRMysteryRow, kRFlipLane,
-    kRChargeIt, kRCountdown, kRFestivalField, kRDawnLine, kRecipeCount
+    kRChargeIt, kRCountdown, kRFestivalField, kRDawnLine,
+    // the calculator's (2026-11-28)
+    kRPlusTimes, kRMinusField, kRSquareCombo, kRHazardSweep, kRAlgebraRows, kRTrapWeave, kRPiPath, kRFactorialVault,
+    kRBoostRush, kRCalculator, kRecipeCount
 };
 
 struct BakedRow {

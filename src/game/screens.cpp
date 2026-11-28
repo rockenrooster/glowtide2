@@ -47,6 +47,14 @@ const char* gateLine(int k) {
         case kGFlip: return "IT FLIPS BETWEEN \xC3\x97 AND \xC3\xB7";
         case kGCharge: return "IT GROWS AS LIGHT POURS THROUGH";
         case kGCountdown: return "IT COUNTS DOWN AS SHOTS PASS";
+        case kGAdd: return "ADDS POWER TO EVERY SHOT THAT PASSES";
+        case kGSub: return "TAKES POWER FROM EVERY SHOT: WEAK ONES DIE";
+        case kGPow: return "RAISES EACH SHOT'S POWER: ADD BEFORE IT";
+        case kGRoot: return "SHRINKS A STRONG SHOT TO ITS SQUARE ROOT";
+        case kGLog: return "SHRINKS A STRONG SHOT TO ITS DIGIT COUNT";
+        case kGPi: return "EVERY SHOT TURNS INTO 3.14 SHOTS' WORTH";
+        case kGFact: return "A SHOT OF 4 BECOMES 4\xC3\x97" "3\xC3\x97" "2\xC3\x97" "1: 24";
+        case kGEquation: return "EACH SHOT'S POWER IS ITS X: SOME ARE TRAPS, SOME JACKPOTS";
         default: return "EVERY SHOT THAT PASSES IS MULTIPLIED";
     }
 }

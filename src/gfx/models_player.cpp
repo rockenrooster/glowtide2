@@ -309,6 +309,14 @@ MeshCpu buildGateFrame(int kind, float halfWidth) {
         case sim::kGReservoir: col = 0x70FF90; break;
         case sim::kGMystery: col = 0xC080FF; break;
         case sim::kGFlip: col = 0xFF90E0; break;
+        case sim::kGAdd: col = 0xA8FF50; break;
+        case sim::kGSub: col = 0xFF7040; break;
+        case sim::kGPow: col = 0x5A8CFF; break;
+        case sim::kGRoot: col = 0xFF4A4A; break;
+        case sim::kGLog: col = 0xFF8A60; break;
+        case sim::kGPi: col = 0x70FFE0; break;
+        case sim::kGFact: col = 0xF0F0FF; break;
+        case sim::kGEquation: col = 0x9AA4FF; break;
         default: break;
     }
     if (halfWidth < 0) {
@@ -331,6 +339,16 @@ MeshCpu buildGateFrame(int kind, float halfWidth) {
 
 MeshCpu buildGeode(int kind) {
     SdfModel m;
+    if (kind == sim::kGeodeBoost) {  // a boost orb: a glowing core in two rings, no rock (it is not mined, only popped)
+        SdfPrim& core = m.sphere({0, 0.55f, 0}, 0.32f, 0x90FFE0, 0.05f);
+        core.emissive = 255;
+        core.gloss = 255;
+        m.torus({0, 0.55f, 0}, 0.5f, 0.05f, 0xFFFFFF, 0.02f).emissive = 220;
+        SdfPrim& r2 = m.torus({0, 0.55f, 0}, 0.42f, 0.04f, 0x60E0FF, 0.02f);
+        r2.roll = 1.2f;
+        r2.emissive = 200;
+        return finish(m, 22);
+    }
     const float sc = kind == sim::kGeodeRunner ? 0.65f : 1.0f;
     const u32 rock = 0x4A4058;
     if (kind == sim::kGeodeCache) m.ellipsoid({0, 0.4f, 0}, {0.8f, 0.5f, 0.7f}, rock, 0.15f);

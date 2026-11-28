@@ -33,6 +33,12 @@ inline i64 satMul(i64 a, i64 b) {
     return a * b;
 }
 
+inline i64 satAdd(i64 a, i64 b) {
+    constexpr i64 kMax = INT64_MAX / 4;
+    if (b > 0 && a > kMax - b) return kMax;
+    return a + b;
+}
+
 inline i64 scaleP(i64 p, float f) {
     const double v = double(p) * double(f);
     return v > double(INT64_MAX / 4) ? INT64_MAX / 4 : i64(v + 0.5);
@@ -104,8 +110,93 @@ const char* kindName(int kind) {
 }
 
 const char* gateKindName(int kind) {
-    static const char* const k[kGateKinds] = {"MULTIPLY", "DIVIDE", "HEAVY", "RESERVOIR", "MYSTERY", "FLIP", "CHARGING", "COUNTDOWN"};
+    static const char* const k[kGateKinds] = {"MULTIPLY", "DIVIDE", "HEAVY", "RESERVOIR", "MYSTERY", "FLIP", "CHARGING", "COUNTDOWN",
+                                              "PLUS", "MINUS", "POWER", "ROOT", "LOG", "PI", "FACTORIAL", "EQUATION"};
     return kind >= 0 && kind < kGateKinds ? k[kind] : "";
+}
+
+// The equations (level.h's note): good ones, ones that turn on a shot's size, traps that snuff a fresh or a strong
+// shot, and jackpots. formulaEval's switch follows the rows.
+const Formula kFormula[kFormulas] = {
+    {"x\xC2\xB2+1", kFxSq, kFxGood},                   // 0  x^2 + 1
+    {"2x\xC2\xB2", kFxSq, kFxGood},                    // 1  2x^2
+    {"(x+1)\xC2\xB2", kFxSq, kFxGood},                 // 2
+    {"x\xC2\xB2+x", kFxSq, kFxGood},                   // 3
+    {"(x+x)\xC2\xB2", kFxSq, kFxGood},                 // 4  4x^2
+    {"x\xC2\xB2-x", kFxSq, kFxTrap},                   // 5  0 for a fresh shot
+    {"x\xC2\xB2\xC3\xB7" "2", kFxSq, kFxTrap},         // 6  x^2 / 2: 0 for a fresh shot
+    {"1\xC3\xB7x", 0, kFxTrap},                        // 7  0 for any shot stronger than one
+    {"(x\xC2\xB2)\xC2\xB2", kFxSq, kFxOP},             // 8  x^4
+    {"\xE2\x88\x9Ax+3", kFxRoot, kFxMixed},            // 9
+    {"3\xE2\x88\x9Ax", kFxRoot, kFxMixed},             // 10
+    {"\xE2\x88\x9A(x+8)", kFxRoot, kFxMixed},          // 11
+    {"x-\xE2\x88\x9Ax", kFxRoot, kFxTrap},             // 12 0 for a fresh shot
+    {"\xCF\x80x+1", kFxPi, kFxGood},                   // 13
+    {"\xCF\x80x\xC2\xB2", kFxPi | kFxSq, kFxGood},     // 14
+    {"x\xC3\xB7\xCF\x80", kFxPi, kFxTrap},             // 15 0 for a fresh shot
+    {"x\xC2\xB3-5", kFxCube, kFxMixed},                // 16
+    {"x\xC2\xB3\xC3\xB7x", kFxCube, kFxGood},          // 17 x^2 in disguise
+    {"(x\xC2\xB3)\xC2\xB2", kFxCube | kFxSq, kFxOP},   // 18 x^6
+    {"x!+2", kFxFact, kFxGood},                        // 19
+    {"x!-x", kFxFact, kFxTrap},                        // 20 0 for shots of 1 and 2
+    {"(x+2)!", kFxFact, kFxOP},                        // 21
+    {"(x+3)!", kFxFact, kFxOP},                        // 22
+    {"(2x)!", kFxFact, kFxOP},                         // 23
+    {"(x!)\xC2\xB2", kFxFact | kFxSq, kFxOP},          // 24
+};
+
+namespace {
+i64 isqrt(i64 r) {
+    i64 s = i64(std::sqrt(double(r)));
+    while (s > 0 && s * s > r) --s;
+    while ((s + 1) * (s + 1) <= r) ++s;
+    return s;
+}
+i64 factorial(i64 n) {
+    i64 f = 1;
+    for (i64 k = 2; k <= minv<i64>(n, 20); ++k) f = satMul(f, k);
+    return f;
+}
+i64 piTimes(i64 r) { return satMul(r, 355) / 113; }
+}  // namespace
+
+i64 formulaEval(int row, i64 r) {
+    r = clampv<i64>(r, 0, INT64_MAX / 4);
+    const i64 sq = satMul(r, r);
+    switch (row) {
+        case 0: return satAdd(sq, 1);
+        case 1: return satMul(sq, 2);
+        case 2: return satMul(r + 1, r + 1);
+        case 3: return satAdd(sq, r);
+        case 4: return satMul(sq, 4);
+        case 5: return sq - r;
+        case 6: return sq / 2;
+        case 7: return r == 1 ? 1 : 0;
+        case 8: return satMul(sq, sq);
+        case 9: return isqrt(r) + 3;
+        case 10: return 3 * isqrt(r);
+        case 11: return isqrt(satAdd(r, 8));
+        case 12: return r - isqrt(r);
+        case 13: return satAdd(piTimes(r), 1);
+        case 14: return piTimes(sq);
+        case 15: return satMul(r, 113) / 355;
+        case 16: return maxv<i64>(0, satMul(sq, r) - 5);
+        case 17: return sq;
+        case 18: {
+            const i64 c = satMul(sq, r);
+            return satMul(c, c);
+        }
+        case 19: return satAdd(factorial(r), 2);
+        case 20: return maxv<i64>(0, factorial(r) - r);
+        case 21: return factorial(r + 2);
+        case 22: return factorial(r + 3);
+        case 23: return factorial(satMul(r, 2));
+        case 24: {
+            const i64 f = factorial(r);
+            return satMul(f, f);
+        }
+        default: return r;
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -343,6 +434,15 @@ float World::gateFactorShown(int g) const {
     }
     if (k == kGMul && gateKind[g] == kGDiv && rank(kUPurify) >= 2) return gold ? 4.0f : 2.0f;
     if (k == kGReservoir) return float(gateFill[g]);
+    switch (k) {  // the calculator: what a fresh shot gains, for the notes and the bots' quick reads
+        case kGAdd: return float(1 + G.k);
+        case kGSub: case kGRoot: case kGLog: return float(maxv(2, G.k));
+        case kGPow: return G.k >= 3 ? 8.0f : 4.0f;
+        case kGPi: return gold ? 6.28f : 3.14f;
+        case kGFact: return 6.0f;
+        case kGEquation: return float(clampv<i64>(formulaEval(clampv(G.k, 0, kFormulas - 1), 1), 2, 99));
+        default: break;
+    }
     float f = float(k == kGCharge || k == kGCountdown ? gateK[g] : G.k);
     if (k == kGMul || k == kGCharge || k == kGCountdown) {
         if (rank(kUKindle)) f = std::ceil(f * kUpgrades[kUKindle].power[ri(kUKindle)]);
@@ -359,7 +459,43 @@ float World::gateHwNow(int g) const {
     return hw;
 }
 
-bool World::gateWorking(int g) const { return !gateGone[g] && tickCount >= gateOffUntil[g] && !(gateSabotage[g] >= 0 && gateSabMode[g] == 1); }
+bool World::gateWorking(int g) const {
+    const Gate& G = def.gates[g];
+    if (G.t1 > 0 && (time() < G.t0 || time() >= G.t1)) return false;  // a hazard not there now
+    return !gateGone[g] && tickCount >= gateOffUntil[g] && !(gateSabotage[g] >= 0 && gateSabMode[g] == 1);
+}
+
+// A calculator gate on one shot's power (GateKind's note). A shot weaker than a unit passes the raising and reshaping
+// gates unchanged (they work on whole units).
+i64 World::applyMath(int kind, int g, i64 p) const {
+    const i64 P = maxv<i64>(1, def.P);
+    const Gate& G = def.gates[g];
+    const i64 r = maxv<i64>(1, p / P);
+    if (p < P && (kind == kGPow || kind == kGRoot || kind == kGLog || kind == kGFact || kind == kGEquation)) return p;
+    const i64 cap = maxv(kMaxShotUnits, r);  // what a raising gate can make of it (level.h)
+    switch (kind) {
+        case kGAdd: return satAdd(p, satMul(P, maxv(1, G.k)));
+        case kGSub: return maxv<i64>(0, p - satMul(P, maxv(1, G.k)));
+        case kGPow: {
+            i64 out = r;
+            for (int e = 1; e < clampv(G.k, 2, 3); ++e) out = satMul(out, r);
+            return satMul(minv(out, cap), P);
+        }
+        case kGRoot: return satMul(maxv<i64>(1, i64(std::sqrt(double(r)))), P);
+        case kGLog: {
+            i64 q = r, d = 1;
+            while (q >= 10) q /= 10, ++d;
+            return satMul(d, P);
+        }
+        case kGFact: {
+            i64 f = 1;
+            for (i64 k = 2; k <= minv<i64>(r, 20); ++k) f = satMul(f, k);
+            return satMul(minv(f, cap), P);
+        }
+        case kGEquation: return satMul(minv(formulaEval(clampv(G.k, 0, kFormulas - 1), r), cap), P);
+        default: return p;
+    }
+}
 
 float World::enemySpeedFactor() const {
     float f = 1.0f;
@@ -693,6 +829,7 @@ void World::moveShots(float dt) {
 
 // Gates (GD 5): each shot that crossed a gate this tick inside its opening; once a gate a shot.
 void World::gates() {
+    const float tNow = time();
     i32 passes[kMaxGates] = {};
     float passX[kMaxGates] = {};
     i32 snuffed[kMaxGates] = {};
@@ -713,6 +850,7 @@ void World::gates() {
             if (s.bits[i] & bit) continue;
             s.bits[i] |= bit;
             if (gateGone[g] || tickCount < gateOffUntil[g]) continue;
+            if (G.t1 > 0 && (tNow < G.t0 || tNow >= G.t1)) continue;  // a hazard not there now
             if (gateSabotage[g] >= 0 && gateSabMode[g] == 1) {  // jammed: it passes nothing
                 s.power[i] = 0;
                 ++snuffed[g];
@@ -754,6 +892,18 @@ void World::gates() {
                 passX[g] += s.x[i];
                 continue;  // it pours while touched (below)
             }
+            if (kind >= kGAdd && kind <= kGEquation && kind != kGPi) {  // the calculator
+                const i64 before = s.power[i];
+                i64 after = applyMath(kind, g, before);
+                if (gold) after = after < before ? before : satMul(after, 2);  // GOLDEN TOUCH: no harm, twice the good
+                s.power[i] = after;
+                if (after > before) produced += after - before;
+                if (after <= 0) ++snuffed[g];
+                if (gateHurts(kind)) s.chain[i] = 0;
+                ++passes[g];
+                passX[g] += s.x[i];
+                continue;
+            }
             if (kind == kGHeavy) {
                 int k = G.k + (kindle >= 3 ? 1 : 0);
                 if (gold) k *= 2;
@@ -764,7 +914,8 @@ void World::gates() {
                 continue;
             }
             // Multiply (also a purified divider, a charging or a counting-down gate).
-            int k = (kind == kGCharge || kind == kGCountdown) ? gateK[g] : (gateKind[g] == kGDiv ? 2 : G.k);
+            int k = (kind == kGCharge || kind == kGCountdown) ? gateK[g] : (gateKind[g] == kGDiv ? 2 : kind == kGPi ? 3 : G.k);
+            if (kind == kGPi) s.power[i] = maxv<i64>(1, satMul(s.power[i], 355) / 339);  // x pi: three of them, each pi/3
             if (kind == kGCharge) gateFill[g] += s.power[i];
             if (kind == kGCountdown) ++gateFill[g];
             if (kindle) k = int(std::ceil(float(k) * kUpgrades[kUKindle].power[minv(2, kindle - 1)]));
@@ -828,6 +979,10 @@ void World::gates() {
     const float t = time();
     for (int g = 0; g < def.gateCount; ++g) {
         const Gate& G = def.gates[g];
+        if (G.t1 > 0) {  // a hazard comes, and goes
+            if (t - kTick < G.t0 && t >= G.t0) addEvent(kEvGateChange, gateX[g], G.z, g, 8);
+            if (t - kTick < G.t1 && t >= G.t1) addEvent(kEvGateChange, gateX[g], G.z, g, 9);
+        }
         if (gateKind[g] == kGReservoir && passes[g] > 0 && gateFill[g] > 0 && gateRevealed[g]) {
             const int pour = int(minv<i64>(gateFill[g], 2));
             for (int q = 0; q < pour; ++q) {
@@ -854,7 +1009,7 @@ void World::gates() {
         if (gateKind[g] == kGCountdown) gateK[g] = maxv(2, G.k - int(gateFill[g] / 100));
         if (!passes[g]) continue;
         const int kind = gateKindNow(g);
-        if (kind == kGDiv)
+        if (gateHurts(kind))
             addEvent(kEvGateDiv, passX[g] / float(passes[g]), G.z, g, snuffed[g]);
         else if (kind == kGReservoir)
             addEvent(kEvReservoir, gateX[g], G.z, g, poured[g]);
@@ -918,7 +1073,8 @@ void World::lane() {
             geodeState[g] = 2;
             ++upgradesOpened;
             addEvent(kEvGeodeOpen, gx, gz, g, G.upgrade);
-            grant(G.upgrade);
+            if (G.kind == kGeodeBoost) grantBoost(G.upgrade);
+            else grant(G.upgrade);
             if (G.group) {
                 for (int j = 0; j < def.geodeCount; ++j) {
                     if (j == g || def.geodes[j].group != G.group || geodeState[j] >= 2) continue;

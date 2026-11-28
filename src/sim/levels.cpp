@@ -22,7 +22,9 @@ constexpr int kHeavies[] = {2, 3, 5, 10};
 const char* const kRecipeNames[kRecipeCount] = {
     "Terraces", "Funnel", "Twin rivers", "Checker", "The vault", "Toll road", "Pendulum", "Stagger", "Islands", "Crossfire",
     "Heavy or wide", "The big one", "Reservoir run", "Hopscotch", "Gate war", "Breathing ladder", "The narrows",
-    "Mystery row", "Flip lane", "Charge it", "Countdown", "Festival field", "Dawn line"};
+    "Mystery row", "Flip lane", "Charge it", "Countdown", "Festival field", "Dawn line",
+    "Plus or times", "Mind the minus", "Square it", "Sweepers", "Algebra", "Trap field", "Pi road", "The factorial",
+    "Rush hour", "The calculator"};
 
 // What the generator works with: the level, its world's numbers, a difficulty in 0..1 and the random stream.
 struct Gen {
@@ -33,6 +35,9 @@ struct Gen {
     float hard;       // 1 + extra for a hard spike
     int world, local;
     bool divOK, resOK, heavyOK, mysteryOK, flipOK, chargeOK, countOK;
+    // the calculator's keys, hazards and boosts open level by level (mathFlags)
+    bool addOK = false, subOK = false, powOK = false, cubeOK = false, rootOK = false, logOK = false, piOK = false,
+         factOK = false, linOK = false, hazardOK = false, boostOK = false;
 };
 
 float hwFor(int kind, int k, Rng& rng) {
@@ -82,9 +87,119 @@ int addGate(LevelDef& d, float z, float x, float hw, int kind, int k) {
     return d.gateCount++;
 }
 
+// An equation (level.h's kFormula) the level's open keys can write (x² from level 5, √ 9, π 12, x³ 40, x! 45).
+// `want`: 0 any, 1 a good one, 2 a trap, 3 a trap that snuffs a fresh shot; any or good is now and then a jackpot.
+// -1 when none fits.
+int pickFormula(Gen& g, int want) {
+    const int open = (g.powOK ? kFxSq : 0) | (g.cubeOK ? kFxCube : 0) | (g.rootOK ? kFxRoot : 0) | (g.piOK ? kFxPi : 0) |
+                     (g.factOK ? kFxFact : 0);
+    const bool jackpot = want <= 1 && g.rng.f01() < 0.15f;
+    int rows[kFormulas];
+    for (int pass = jackpot ? 0 : 1; pass < 2; ++pass) {  // pass 0: the jackpots only; 1: the rest
+        int n = 0;
+        for (int f = 0; f < kFormulas; ++f) {
+            const Formula& F = kFormula[f];
+            if ((F.needs & ~open) != 0 || (F.flavor == kFxOP) != (pass == 0)) continue;
+            if (want == 1 && F.flavor != kFxGood && pass == 1) continue;
+            if (want >= 2 && F.flavor != kFxTrap) continue;
+            if (want == 3 && formulaEval(f, 1) != 0) continue;
+            rows[n++] = f;
+        }
+        if (n) return rows[g.rng.next() % u32(n)];
+    }
+    return -1;
+}
+
 int addMulGate(Gen& g, float z, float x, float strength) {
     const int k = pickMul(g, strength);
+    // now and then an equation in its place (the owner, 2026-11-28: algebra "with all the complicated symbols")
+    if (g.linOK && g.rng.f01() < 0.1f) {
+        const int f = pickFormula(g, 0);
+        if (f >= 0) return addGate(g.d, z, x, 1.4f, kGEquation, f);
+    }
     return addGate(g.d, z, x, hwFor(kGMul, k, g.rng), kGMul, k);
+}
+
+// ---- the calculator's gates, hazards and boosts (the owner, 2026-11-28) ------------------------------------------
+// What opens when, by the campaign's level number (ENDLESS: its stage's world and local).
+void mathFlags(Gen& g) {
+    const int L = g.world * 60 + g.local;
+    g.addOK = L >= 2;
+    g.subOK = L >= 4;
+    g.powOK = L >= 5;
+    g.hazardOK = g.boostOK = L >= 6;
+    g.linOK = L >= 8;
+    g.rootOK = g.logOK = L >= 9;
+    g.piOK = L >= 12;
+    g.cubeOK = L >= 40;
+    g.factOK = L >= 45;
+}
+
+int addCalc(Gen& g, float z, float x, int kind, int k, float hw = 1.4f) { return addGate(g.d, z, x, hw, kind, k); }
+
+int pickAdd(Gen& g) { return 2 + int(g.rng.next() % u32(maxv(1, 2 + g.world * 4 + int(g.h * 6.0f)))); }
+int pickSub(Gen& g) { return 2 + int(g.rng.next() % u32(maxv(1, 1 + g.world * 3 + int(g.h * 5.0f)))); }
+
+// A good key of the calculator (+N, an equation, x pi), or a multiplier while none is open.
+int goodCalc(Gen& g, float z, float x) {
+    int opts[3], n = 0;
+    if (g.addOK) opts[n++] = kGAdd;
+    if (g.linOK) opts[n++] = kGEquation;
+    if (g.piOK) opts[n++] = kGPi;
+    if (!n) return addMulGate(g, z, x, 0.2f);
+    const int kind = opts[g.rng.next() % u32(n)];
+    if (kind == kGPi) return addCalc(g, z, x, kGPi, 3, 1.25f);
+    const int f = kind == kGEquation ? pickFormula(g, 1) : -1;
+    if (f >= 0) return addCalc(g, z, x, kGEquation, f);
+    return addCalc(g, z, x, kGAdd, pickAdd(g));
+}
+
+// A bad key (-N, the root, the log, a trap equation), or a divider while none is open. The root and the log only
+// shrink a shot something has made stronger (the root of 1 is 1), so a row that must hurt a fresh stream asks for
+// `fresh`. `hw` 0: the kind's own width.
+int badCalc(Gen& g, float z, float x, bool fresh = false, float hw = 0) {
+    int opts[5], n = 0;
+    if (g.subOK) opts[n++] = kGSub, opts[n++] = kGSub;
+    if (g.rootOK && !fresh) opts[n++] = kGRoot;
+    if (g.logOK && !fresh) opts[n++] = kGLog;
+    if (g.linOK) opts[n++] = kGEquation;
+    if (!n) return addGate(g.d, z, x, hw > 0 ? hw : hwFor(kGDiv, 0, g.rng), kGDiv, pickDiv(g));
+    const int kind = opts[g.rng.next() % u32(n)];
+    if (kind == kGEquation) {
+        const int f = pickFormula(g, fresh ? 3 : 2);
+        if (f >= 0) return addCalc(g, z, x, kGEquation, f, hw > 0 ? hw : 1.4f);
+    }
+    if (kind == kGSub || kind == kGEquation) return addCalc(g, z, x, kGSub, pickSub(g), hw > 0 ? hw : 1.6f);
+    return addCalc(g, z, x, kind, 2, hw > 0 ? hw : 1.5f);
+}
+
+// A hazard: a bad gate that comes for `dur` seconds from t0, sweeping across the lane.
+void addHazard(Gen& g, float z, float t0, float dur) {
+    const int i = (g.rng.f01() < 0.5f || !g.subOK) ? addGate(g.d, z, 0.0f, 1.5f, kGDiv, maxv(2, pickDiv(g))) : badCalc(g, z, 0.0f, true);
+    if (i < 0) return;
+    Gate& G = g.d.gates[i];
+    G.cx = 0;
+    G.motion = kMoveSlide;
+    G.amp = kHW - G.hw - 0.3f;
+    G.period = g.rng.range(3.5f, 5.5f);
+    G.phase = g.rng.f01();
+    G.t0 = t0;
+    G.t1 = t0 + dur;
+}
+
+// A boost orb: one of these upgrades for kBoostSeconds (each reads its rank every tick, so it can come and go).
+void addBoost(Gen& g, float t, float x) {
+    LevelDef& d = g.d;
+    if (d.geodeCount >= kMaxGeodes) return;
+    static const u8 kBoosts[] = {kUQuickfire, kURadiant, kUKindle, kUWiden, kURicochet, kUPhasing, kULucky};
+    Geode& G = d.geodes[d.geodeCount++];
+    G = Geode{};
+    G.kind = kGeodeBoost;
+    G.upgrade = kBoosts[g.rng.next() % u32(countOf(kBoosts))];
+    G.t = t;
+    G.x = clampv(x, -3.8f, 3.8f);
+    G.speed = 2.2f;
+    G.radius = 0.7f;
 }
 
 void rowsFor(const LevelDef& d, int n, float* z) {
@@ -100,10 +215,11 @@ void terraceRow(Gen& g, float z) {
         const float x = -span * 0.5f + span * (float(k) + 0.5f) / float(n) + g.rng.range(-0.3f, 0.3f);
         const float u = g.rng.f01();
         if (k > 0 && g.divOK && u < 0.28f + 0.15f * g.h) {
-            const float hw = hwFor(kGDiv, 0, g.rng);
-            addGate(g.d, z, x, hw, kGDiv, pickDiv(g));
+            if ((g.subOK || g.rootOK) && g.rng.f01() < 0.4f) badCalc(g, z, x);
+            else addGate(g.d, z, x, hwFor(kGDiv, 0, g.rng), kGDiv, pickDiv(g));
         } else if (g.heavyOK && u < 0.45f) addGate(g.d, z, x, 1.25f, kGHeavy, pickHeavy(g));
         else if (g.resOK && u < 0.5f && g.d.gateCount > 2) addGate(g.d, z, x, 1.5f, kGReservoir, 60 + int(g.rng.f01() * 120.0f * float(1 + g.world)));
+        else if ((g.addOK || g.linOK) && g.rng.f01() < 0.25f) goodCalc(g, z, x);
         else addMulGate(g, z, x, float(k) * 0.15f);
     }
 }
@@ -355,25 +471,169 @@ void buildRecipe(Gen& g, int recipe, int rows) {
             addMulGate(g, 7.0f, 2.5f, 0.3f);
             for (int r = 1; r < rows; ++r) terraceRow(g, z[r]);
             break;
+        case kRPlusTimes: {  // Plus or times: +1, +2, +3 up one side, x2s up the other (a fresh shot: +3 is four times)
+            const float side = g.rng.f01() < 0.5f ? -1.0f : 1.0f;
+            for (int r = 0; r < rows; ++r) {
+                addCalc(g, z[r], side * 2.4f, g.addOK ? kGAdd : kGMul, g.addOK ? 1 + r : 2, 1.6f);
+                addGate(d, z[r], -side * 2.4f, 1.6f, kGMul, 2);
+            }
+            break;
+        }
+        case kRMinusField: {  // Mind the minus: each row a multiplier, a +N and a -N in a new order: weave through
+            static const int kOrder[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+            const float cols[3] = {-3.2f, 0.0f, 3.2f};
+            for (int r = 0; r < rows; ++r) {
+                const int* o = kOrder[g.rng.next() % 6u];
+                for (int c = 0; c < 3; ++c) {
+                    if (o[c] == 0) addMulGate(g, z[r], cols[c], 0.3f);
+                    else if (o[c] == 1) addCalc(g, z[r], cols[c], g.addOK ? kGAdd : kGMul, g.addOK ? pickAdd(g) : 2, 1.3f);
+                    else addCalc(g, z[r], cols[c], g.subOK ? kGSub : kGDiv, g.subOK ? pickSub(g) : 2, 1.3f);
+                }
+            }
+            break;
+        }
+        case kRSquareCombo: {  // Square it: +N gates, then an X^2 on that line, then multipliers; plain x gates beside
+            const float xs = g.rng.f01() < 0.5f ? -2.2f : 2.2f;
+            for (int r = 0; r < rows; ++r) {
+                if (r < rows / 2) addCalc(g, z[r], xs, kGAdd, 1 + int(g.rng.next() % 3u), 1.4f);
+                else if (r == rows / 2) addCalc(g, z[r], xs, g.powOK ? kGPow : kGHeavy, (g.cubeOK && g.rng.f01() < 0.3f) ? 3 : 2, 1.1f);
+                else addMulGate(g, z[r], xs, 0.2f);
+                addMulGate(g, z[r], -xs, 0.4f);
+            }
+            if (g.subOK) addCalc(g, z[rows / 2] - 2.5f, xs * 0.1f, kGSub, pickSub(g), 1.0f);  // a trap between the lines
+            break;
+        }
+        case kRHazardSweep: {  // Sweepers: terraces, and bad gates that come for a few seconds sweeping across
+            for (int r = 0; r < rows; ++r) terraceRow(g, z[r]);
+            const int n = 2 + (g.h > 0.5f ? 1 : 0);
+            for (int k = 0; k < n; ++k)
+                addHazard(g, z[0] + (z[rows - 1] - z[0]) * (0.2f + 0.3f * float(k)) + 1.5f, d.targetT * (0.12f + 0.25f * float(k)), 7.0f);
+            break;
+        }
+        case kRAlgebraRows: {  // Algebra: rows of equations, one good in each; which is best turns on the line's power
+            for (int r = 0; r < rows; ++r) {
+                const int n = 2 + (g.rng.f01() < 0.3f ? 1 : 0);
+                const int good = int(g.rng.next() % u32(n));
+                for (int c = 0; c < n; ++c) {
+                    const float x = -3.4f + 6.8f * (float(c) + 0.5f) / float(n);
+                    const int f = g.linOK ? pickFormula(g, c == good ? 1 : 0) : -1;
+                    if (f >= 0) addCalc(g, z[r], x, kGEquation, f, 1.3f);
+                    else addMulGate(g, z[r], x, 0.2f);
+                }
+            }
+            break;
+        }
+        case kRTrapWeave: {  // Trap field: narrow traps across each row and one safe multiplier that moves row to row
+            float safe = g.rng.range(-3.0f, 3.0f);
+            for (int r = 0; r < rows; ++r) {
+                const int k = pickMul(g, 0.3f);
+                addGate(d, z[r], safe, hwFor(kGMul, k, g.rng), kGMul, k);
+                for (int c = 0; c < 3; ++c) {
+                    const float x = -3.6f + 3.6f * float(c);
+                    if (std::fabs(x - safe) < 2.4f) continue;
+                    badCalc(g, z[r], x, true, 1.15f);
+                }
+                safe = clampv(safe + (g.rng.f01() < 0.5f ? -2.4f : 2.4f), -3.4f, 3.4f);
+            }
+            break;
+        }
+        case kRPiPath: {  // Pi road: x pi up one side, x3 with a divider up the other
+            const float side = g.rng.f01() < 0.5f ? -2.4f : 2.4f;
+            for (int r = 0; r < rows; ++r) {
+                addCalc(g, z[r], side, g.piOK ? kGPi : kGMul, 3, 1.25f);
+                if (r == rows / 2 && g.divOK) addGate(d, z[r], -side, 1.4f, kGDiv, 2);
+                else addGate(d, z[r], -side, 1.4f, kGMul, 3);
+            }
+            break;
+        }
+        case kRFactorialVault: {  // The factorial: +N gates feed an X! behind a wall
+            const float x = g.rng.range(-2.0f, 2.0f);
+            for (int r = 0; r < rows - 1; ++r) {
+                if (r < 2) addCalc(g, z[r], x, kGAdd, 1 + int(g.rng.next() % 2u), 1.3f);
+                else terraceRow(g, z[r]);
+            }
+            const int f = addCalc(g, z[rows - 1], x, g.factOK ? kGFact : kGPow, 2, 1.1f);
+            if (f >= 0 && d.barrierCount < kMaxBarriers) {
+                Barrier& B = d.barriers[d.barrierCount++];
+                B = Barrier{};
+                B.z = z[rows - 1] - 1.4f;
+                B.x0 = d.gates[f].cx - 1.3f;
+                B.x1 = d.gates[f].cx + 1.3f;
+                B.health = -3;  // sized later: 3 s of the stream
+            }
+            addMulGate(g, z[rows - 1], x > 0 ? x - 4.0f : x + 4.0f, 0.2f);
+            break;
+        }
+        case kRBoostRush: {  // Rush hour: sparse rows, and boost orbs one after another
+            for (int r = 0; r < rows; ++r) {
+                addMulGate(g, z[r], g.rng.range(-3.0f, 3.0f), 0.3f);
+                if (r & 1) goodCalc(g, z[r], g.rng.range(-3.0f, 3.0f));
+            }
+            for (int k = 0; k < 3; ++k) addBoost(g, d.targetT * (0.1f + 0.22f * float(k)), g.rng.range(-3.0f, 3.0f));
+            break;
+        }
+        case kRCalculator: {  // The calculator: every row three different keys
+            const float xs[3] = {-3.3f, 0.0f, 3.3f};
+            for (int r = 0; r < rows; ++r) {
+                const int bad = int(g.rng.next() % 3u);
+                for (int c = 0; c < 3; ++c) {
+                    if (c == bad) badCalc(g, z[r], xs[c]);
+                    else if (c == (bad + 1) % 3) goodCalc(g, z[r], xs[c]);
+                    else if (g.powOK && r == rows - 2 && g.rng.f01() < 0.6f) addCalc(g, z[r], xs[c], kGPow, 2, 1.2f);
+                    else addMulGate(g, z[r], xs[c], 0.3f);
+                }
+            }
+            break;
+        }
         default:  // Terraces
             for (int r = 0; r < rows; ++r) terraceRow(g, z[r]);
             break;
     }
 }
 
+// The recipes a level may draw (by its world and local), the pick a hash makes, and the hand-made first ten.
+int recipePool(int world, int local, int* pool) {
+    int n = 0;
+    const int basic[] = {kRTerraces, kRFunnel, kRTwinRivers, kRChecker, kRVault, kRTollRoad, kRPendulum, kRStagger, kRIslands,
+                         kRCrossfire, kRHopscotch, kRGateWar, kRBreathing, kRNarrows, kRBigOne,
+                         kRPlusTimes, kRMinusField, kRSquareCombo, kRHazardSweep, kRAlgebraRows, kRTrapWeave, kRPiPath,
+                         kRCalculator, kRBoostRush, kRFactorialVault};
+    const int unlock[] = {1, 6, 9, 13, 16, 21, 18, 24, 28, 32, 36, 41, 44, 47, 30, 11, 13, 15, 14, 18, 22, 26, 30, 16, 45};
+    for (int k = 0; k < countOf(basic); ++k)
+        if (world > 0 || local >= unlock[k]) pool[n++] = basic[k];
+    if (world > 0 || local >= 12) pool[n++] = kRReservoirRun;
+    if (world >= 1) pool[n++] = kRHeavyOrWide;
+    if (world >= 2) pool[n++] = kRMysteryRow, pool[n++] = kRFlipLane;
+    if (world >= 4) pool[n++] = kRChargeIt;
+    if (world >= 5) pool[n++] = kRCountdown;
+    return n;
+}
+int pickRecipe(int world, int local) {
+    int pool[kRecipeCount];
+    const int n = recipePool(world, local, pool);
+    return pool[hash64(u64(world * 60 + local) * 131u + 7u) % u64(n)];
+}
+
 // The product of a straight stream from x, as the gates stand at t = 0.
 float lineProduct(const LevelDef& d, float x, float zMax = 1e9f) {
-    float p = 1;
-    for (int i = 0; i < d.gateCount; ++i) {
+    int on[kMaxGates];
+    int n = 0;
+    for (int i = 0; i < d.gateCount; ++i) {  // in lane order: the calculator's gates do not commute
         const Gate& G = d.gates[i];
-        if (G.z > zMax || std::fabs(x - G.cx) > G.hw) continue;
-        const int kind = G.kind == kGMystery ? G.hiddenKind : G.kind;
-        if (kind == kGMul || kind == kGCharge || kind == kGCountdown) p *= float(kind == kGCharge ? maxv(2, G.k / 3) : G.k);
-        else if (kind == kGHeavy) p *= float(G.k);
-        else if (kind == kGDiv) p /= float(G.k);
-        else if (kind == kGFlip) p *= std::sqrt(float(G.k)) / std::sqrt(float(G.k));
+        if (G.z > zMax || G.t1 > 0 || std::fabs(x - G.cx) > G.hw) continue;  // hazards come and go
+        int k = n++;
+        for (; k > 0 && d.gates[on[k - 1]].z > G.z; --k) on[k] = on[k - 1];
+        on[k] = i;
     }
-    return p;
+    double C = 1.0, R = 1.0;
+    for (int q = 0; q < n; ++q) {
+        const Gate& G = d.gates[on[q]];
+        const int kind = G.kind == kGMystery ? G.hiddenKind : G.kind;
+        if (kind == kGFlip || kind == kGReservoir) continue;
+        if (kind == kGCharge) C *= double(maxv(2, G.k / 3));
+        else gateModel(kind, G.k, C, R);
+    }
+    return float(minv(C * R, 1e30));
 }
 
 float bestLine(const LevelDef& d, float* bestX) {
@@ -529,6 +789,9 @@ void chooseSources(Gen& g, float bestX) {
         R.x = clampv(bestX > 0 ? bestX - 3.0f : bestX + 3.0f, -3.8f, 3.8f);
         R.z = g.rng.range(10.0f, d.len - 12.0f);
     }
+    // a boost orb now and then (past the first ten; Rush hour brings its own)
+    if (!d.handMade && g.boostOK && d.recipe != kRBoostRush && g.rng.f01() < 0.55f)
+        addBoost(g, d.targetT * g.rng.range(0.2f, 0.6f), bestX + g.rng.range(-2.5f, 2.5f));
     // caches at the thresholds
     if (d.kind == kFortress || d.kind == kTitan)
         for (int k = 1; k <= 3 && d.geodeCount < kMaxGeodes; ++k) {
@@ -573,7 +836,9 @@ void sizeLevel(LevelDef& d, float uScale, float hScale) {
     const WorldDef& W = kWorldDefs[clampv(d.world, 0, kWorlds - 1)];
     float bx = 0;
     const float product = bestLine(d, &bx);
-    const float productMeet = maxv(1.0f, lineProduct(d, bx, d.len * 0.6f));  // where the enemy meets the stream
+    // Where the enemy meets the stream. An ENDLESS stage has no bake to correct this: it sizes on the stream lower down,
+    // since a swarm of one-shot glooms that outruns the stream there walks it down the lane (stage 1 lost a run).
+    const float productMeet = maxv(1.0f, lineProduct(d, bx, d.len * (d.stage > 0 ? 0.4f : 0.6f)));
     d.P = W.powerUnit;
     const float h = float(d.local) / 60.0f;
     const float upgradeBoost = 1.0f + 0.3f * float(d.poolCount) * (0.6f + 0.4f * h);
@@ -582,20 +847,25 @@ void sizeLevel(LevelDef& d, float uScale, float hScale) {
     if (isHardSpike(d.local)) fight *= 1.12f;
     if (d.kind == kGauntlet) fight *= 1.15f;
     if (d.stage > 0) fight = minv(0.45f, 0.15f + 0.01f * float(d.stage));
-    // The enemy's health a second is the fight share of the stream (G1 5.9). It comes as many light enemies early (a
-    // gloom about two shots' worth) and heavier ones once the flow would crowd the lane: the count a second stays in 1.2-8.
+    // The enemy's health a second is the fight share of the stream (G1 5.9), times the bake's strength. A gloom is one
+    // shot's power, as in G1 (the owner, 2026-11-28: its gloom is 1 HP), so the count a second carries the strength;
+    // past kMaxFlow glooms a second they grow heavier instead of crowding the lane (G1 merged them at its cap). The
+    // first ten keep every gloom at one shot with up to 48 a second (G1's level 9 sent 43).
+    const double kMaxFlow = d.handMade ? 48.0 : 24.0;
     double waveHp = 0;
     for (int w = 0; w < d.waveCount; ++w) waveHp += double(d.waves[w].count) * double(kEnemies[d.waves[w].kind].hp) * (d.waves[w].elite ? 3.0 : 1.0);
     const double outMeet = double(tune.fireRate) * double(d.P) * double(productMeet) * double(upgradeBoost);
-    const double E = double(fight) * outMeet;
-    const double waveRate = waveHp / maxv(10.0, double(d.targetT));          // in U a second
-    const double unitGuess = 2.2 * double(d.P);                               // a gloom's health before crowding
-    double count = E / unitGuess - waveRate;
-    count = clampv(count, 1.2, 8.0);
+    const double E = double(fight) * outMeet * double(uScale);
+    const double waveRate = waveHp / maxv(10.0, double(d.targetT));  // in U a second
+    double count = clampv(E / double(d.P) - waveRate, 1.0, kMaxFlow);
     if (d.kind == kFestival) count = 0;
-    if (d.world == 0 && d.local <= 3) count = minv(count, 1.2 + 0.4 * double(d.local));
     d.baseFlow = float(count);
-    const double U = maxv(1.0, E / maxv(0.5, count + waveRate) * double(uScale));
+    // A strength under one shot a gloom cannot come as lighter glooms: it comes as smaller waves (down to a fifth), so
+    // the bake still finds an enemy greedy beats on a level of big waves (55 was rejected without it).
+    const double light = E / maxv(0.5, count + waveRate) / double(d.P);
+    if (light < 1.0)
+        for (int w = 0; w < d.waveCount; ++w) d.waves[w].count = u8(maxv(1, int(double(d.waves[w].count) * maxv(0.2, light) + 0.5)));
+    const double U = maxv(double(d.P), E / maxv(0.5, count + waveRate));
     d.U = i64(minv(U, 4.0e17));
     double H = (1.0 - double(fight)) * out * double(d.targetT) * 0.6 * double(hScale);
     if (d.kind == kFortress) H *= 1.1;
@@ -611,6 +881,7 @@ void sizeLevel(LevelDef& d, float uScale, float hScale) {
             case kGeodeRunner: share = 0.018; break;
             case kGeodePair: share = 0.045; break;
             case kGeodeCache: share = 0.04; break;
+            case kGeodeBoost: share = 0.008; break;
             default: break;
         }
         if (d.kind == kFestival) share = 0.012;
@@ -666,28 +937,37 @@ static void fillLevel(LevelDef& d, Gen& g) {
         if (d.plan == kPlanBruteLine && g.world == 0 && g.local < 37) d.plan = kPlanSteady;
     }
     // the recipe
+    // the recipe (the owner, 2026-11-28: the first ten "feel very samey"): the first ten are each their own idea; after
+    // them a hash picks one, never the level before's
     int recipe = kRTerraces;
     if (kind == kFestival) recipe = kRFestivalField;
     else if (kind == kHoldout) recipe = kRDawnLine;
-    else {
-        int pool[kRecipeCount];
-        int n = 0;
-        const int basic[] = {kRTerraces, kRFunnel, kRTwinRivers, kRChecker, kRVault, kRTollRoad, kRPendulum, kRStagger, kRIslands,
-                             kRCrossfire, kRHopscotch, kRGateWar, kRBreathing, kRNarrows, kRBigOne};
-        const int unlock[] = {1, 6, 9, 13, 16, 21, 18, 24, 28, 32, 36, 41, 44, 47, 30};
-        for (int k = 0; k < countOf(basic); ++k)
-            if (g.world > 0 || g.local >= unlock[k]) pool[n++] = basic[k];
-        if (g.resOK) pool[n++] = kRReservoirRun;
-        if (g.heavyOK) pool[n++] = kRHeavyOrWide;
-        if (g.mysteryOK) pool[n++] = kRMysteryRow;
-        if (g.flipOK) pool[n++] = kRFlipLane;
-        if (g.chargeOK) pool[n++] = kRChargeIt;
-        if (g.countOK) pool[n++] = kRCountdown;
-        recipe = pool[g.rng.next() % u32(n)];
-        if (d.handMade) recipe = g.local <= 2 ? kRFunnel : kRTerraces;
+    else if (d.handMade) {
+        static const u8 kFirstTen[10] = {kRFunnel,      kRPlusTimes, kRStagger,    kRMinusField, kRSquareCombo,
+                                         kRHazardSweep, kRVault,     kRAlgebraRows, kRTrapWeave, kRCalculator};
+        recipe = kFirstTen[clampv(g.local, 1, 10) - 1];
+    } else {
+        recipe = pickRecipe(g.world, g.local);
+        const int before = g.local > 1 ? pickRecipe(g.world, g.local - 1) : -1;
+        if (recipe == before) {
+            int pool[kRecipeCount];
+            const int n = recipePool(g.world, g.local, pool);
+            for (int k = 0; k < n; ++k)
+                if (pool[k] == recipe) {
+                    recipe = pool[(k + 1 + int(hash64(u64(d.number) * 17u) % u64(maxv(1, n - 1)))) % n];
+                    break;
+                }
+        }
     }
     d.recipe = u8(recipe);
     buildRecipe(g, recipe, rows);
+    // a hazard now and then past the first ten; the hand-made sixth shows the first boost orb
+    if (!d.handMade && g.hazardOK && kind != kHoldout && recipe != kRHazardSweep && g.rng.f01() < 0.3f + 0.2f * g.h) {
+        float zs[8];
+        rowsFor(d, rows, zs);
+        addHazard(g, zs[rows / 2] + 1.5f, d.targetT * g.rng.range(0.25f, 0.55f), 7.0f);
+    }
+    if (d.handMade && g.local == 6) addBoost(g, d.targetT * 0.3f, 0.0f);
     // world 1's first levels: gentler (no dividers before level 3, two rows on level 1)
     if (g.world == 0 && g.local < 3)
         for (int i = 0; i < d.gateCount; ++i)
@@ -721,6 +1001,7 @@ LevelDef makeLevel(int number, u32 seedOverride, const BakedRow* row) {
     const WorldDef& W = kWorldDefs[d.world];
     Gen g{d, W, Rng(seed, 77), float(d.local) / 60.0f, isHardSpike(d.local) ? 1.2f : 1.0f, d.world, d.local,
           d.world > 0 || d.local >= 3, d.world > 0 || d.local >= 12, d.world >= 1, d.world >= 2, d.world >= 2, d.world >= 4, d.world >= 5};
+    mathFlags(g);
     // the mountain: the newest form for its first levels, else any form this world has shown
     static const int kFormAt[4] = {1, 11, 21, 31};
     int forms = 0;
@@ -771,6 +1052,7 @@ LevelDef makeStage(u64 runSeed, int stage, int worldsReached) {
     const WorldDef& W = kWorldDefs[d.world];
     Gen g{d, W, Rng(d.seed, 77), minv(1.0f, float(stage) / 40.0f), 1.0f, d.world, d.local, true, true, d.world >= 1, d.world >= 2,
           d.world >= 2, d.world >= 4, d.world >= 5};
+    mathFlags(g);
     // any form of a reached world, dressed in its own world
     const int w = int(r.next() % u32(wmax + 1));
     d.world = d.kind == kTitan ? (stage / 5 - 1) % (wmax + 1) : w;

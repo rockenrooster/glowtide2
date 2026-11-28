@@ -211,7 +211,16 @@ extern const MountainDef kMountains[51];  // 1..50
 
 // ---- Gates (CT 1, GD 5) ------------------------------------------------------------------------------------------
 
-enum GateKind : u8 { kGMul, kGDiv, kGHeavy, kGReservoir, kGMystery, kGFlip, kGCharge, kGCountdown, kGateKinds };
+// The calculator's gates (the owner, 2026-11-28: "we have tons and tons of symbols to use"): they work on a shot's power
+// in the level's units (r = p / P). +N and -N add or take whole units; X^k raises (k 2 or 3); the root, the log
+// (1 + its digits past the first) and the factorial reshape; x pi is a x3 that also lifts each shot by pi/3; a X + b is
+// algebra (k = a, Gate::b = b). Integers only (the simulation's rule).
+enum GateKind : u8 {
+    kGMul, kGDiv, kGHeavy, kGReservoir, kGMystery, kGFlip, kGCharge, kGCountdown,
+    kGAdd, kGSub, kGPow, kGRoot, kGLog, kGPi, kGFact, kGEquation, kGateKinds
+};
+// Whether a kind can only lower a shot's power (the stream should avoid it; its notes are muted).
+constexpr bool gateHurts(int kind) { return kind == kGDiv || kind == kGSub || kind == kGRoot || kind == kGLog; }
 enum GateMotion : u8 { kMoveStill, kMoveSlide, kMoveHop, kMoveBreath };
 
 // ---- Worlds (CT 6) -----------------------------------------------------------------------------------------------

@@ -2,6 +2,8 @@
 // A level as data (TECH_SPEC 3.6): the lane, its objects, the mountain and its numbers, the enemy's plan and waves, where
 // upgrades come from. Built by the generator (levels.cpp) from a level number and a seed and sized by the bake.
 
+#include <cmath>
+
 #include "core/types.h"
 #include "sim/content.h"
 
@@ -33,9 +35,67 @@ struct Gate {
     u8 motion = kMoveStill;
     u8 hiddenKind = 0;    // a mystery gate's true kind
     u8 pad = 0;
-    i32 k = 2;            // factor (divide: divisor; reservoir: wisps; charge and countdown: the top)
+    i32 k = 2;            // factor (divide: divisor; reservoir: wisps; charge and countdown: the top; +N and -N: N;
+                          // x^k: k; an equation: its row of kFormula)
     float amp = 0, period = 4, phase = 0, breath = 0;
+    float t0 = 0, t1 = 0; // a hazard that comes and goes: there from t0 to t1 seconds (t1 0: always)
 };
+
+// The equation gates' sums (kGEquation; the owner, 2026-11-28: "algebra with all the complicated symbols … some are
+// allowed to be crazy OP because most people won't even know what the equations equal"). r is a shot's power in units
+// of P. A jackpot (kFxOP) is left out of what the bots and the sizing read, so it stays a bonus for who finds it.
+enum FormulaNeeds : u8 { kFxSq = 1, kFxCube = 2, kFxRoot = 4, kFxPi = 8, kFxFact = 16 };
+enum FormulaFlavor : u8 { kFxGood, kFxMixed, kFxTrap, kFxOP };
+struct Formula {
+    const char* label;  // as drawn (UTF-8)
+    u8 needs, flavor;
+};
+constexpr int kFormulas = 25;
+extern const Formula kFormula[kFormulas];
+i64 formulaEval(int row, i64 r);  // saturating; never below 0
+// A raising gate (x², x!, an equation) makes a shot at most this many units: chained squares otherwise reach the
+// integers' end in a few rows and no mountain the bake can size survives one shot (levels 8 and 22 cleared in 5 s).
+constexpr i64 kMaxShotUnits = 1000000;
+
+// What a gate does to a stream along a straight line, for the bots and the sizing: C the shots (a multiplier clones),
+// R each shot's power in units of P. The real gates act shot by shot (World::gates); this is their average.
+inline void gateModel(int kind, i32 k, double& C, double& R) {
+    switch (kind) {
+        case kGMul: case kGCharge: case kGCountdown: C *= double(k > 1 ? k : 1); break;
+        case kGHeavy: R *= double(k > 1 ? k : 1); break;
+        case kGDiv: R /= double(k > 1 ? k : 1); if (R < 1.0) { C *= R; R = 1.0; } break;
+        case kGReservoir: C *= 1.3; break;
+        case kGMystery: C *= 1.5; break;
+        case kGAdd: R += double(k); break;
+        case kGSub: R -= double(k); if (R < 1.0) { C *= R > 0.0 ? R : 0.02; R = 1.0; } break;
+        case kGPow: {
+            const double cap = R > double(kMaxShotUnits) ? R : double(kMaxShotUnits);
+            R = k >= 3 ? R * R * R : R * R;
+            if (R > cap) R = cap;
+            break;
+        }
+        case kGRoot: R = std::floor(std::sqrt(R)); break;
+        case kGLog: { double r = R, d = 1.0; while (r >= 10.0) r /= 10.0, d += 1.0; R = d; break; }
+        case kGPi: C *= 3.0; R *= 355.0 / 339.0; break;
+        case kGFact: {
+            double f = 1.0;
+            for (int i = 2; i <= int(R < 20.0 ? R : 20.0); ++i) f *= double(i);
+            const double cap = R > double(kMaxShotUnits) ? R : double(kMaxShotUnits);
+            R = f < cap ? f : cap;
+            break;
+        }
+        case kGEquation: {
+            const int row = k < 0 ? 0 : k >= kFormulas ? kFormulas - 1 : k;
+            if (kFormula[row].flavor == kFxOP) break;  // nobody knows what it equals
+            const i64 in = i64(R < 1e15 ? R : 1e15), cap = in > kMaxShotUnits ? in : kMaxShotUnits;
+            const i64 out = formulaEval(row, in);
+            R = double(out < cap ? out : cap);
+            if (R < 1.0) { C *= R > 0.0 ? R : 0.02; R = 1.0; }
+            break;
+        }
+        default: break;
+    }
+}
 
 struct Barrier {
     float z = 20, x0 = -2, x1 = 2;
@@ -52,7 +112,9 @@ struct Snuffer {
     float z = 20, xa = -3, xb = 3, speed = 2.5f, phase = 0;
 };
 
-enum GeodeKind : u8 { kGeodePlain, kGeodeShielded, kGeodePair, kGeodeVault, kGeodeRunner, kGeodeCache };
+enum GeodeKind : u8 { kGeodePlain, kGeodeShielded, kGeodePair, kGeodeVault, kGeodeRunner, kGeodeCache,
+                     kGeodeBoost };  // a boost orb: its upgrade for kBoostSeconds only (the owner: "temporary powerups")
+constexpr float kBoostSeconds = 8.0f;
 
 struct Geode {
     float t = 5;         // seconds after the start it appears (a cache: when its threshold falls)

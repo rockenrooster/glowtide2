@@ -14,7 +14,11 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ .,:!?'-+%/()×÷"
+CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ .,:!?'-+%/()×÷²³√πx"  # x: the calculator gates' variable (x², √x)
+DIGITS = "0123456789"
+SUPERS = {"²": "2", "³": "3"}  # drawn from the digit itself, smaller, its top above the capitals' (the font's own are faint)
+SUPER_SCALE = 0.66
+SUPER_STROKE = 3  # render px: the small digit's strokes as heavy as the text's
 RENDER = 96        # px per em at render time
 SPREAD = 14        # px at render size
 ROUND = 4          # corner rounding radius, px at render size
@@ -40,20 +44,22 @@ def edt(mask, radius):
     return dist
 
 
-def glyph_sdf(font, ch):
+def glyph_sdf(font, ch, rnd=ROUND, stroke=0):
+    """`rnd`: corner rounding (an erosion then a dilation: it erases strokes thinner than 2 * rnd, so the small
+    superscripts take none); `stroke`: px of extra weight drawn round the glyph."""
     pad = SPREAD + ROUND + 4
-    bbox = font.getbbox(ch)
+    bbox = font.getbbox(ch, stroke_width=stroke)
     gw, gh = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
     img = Image.new("L", (gw + 2 * pad, gh + 2 * pad), 0)
-    ImageDraw.Draw(img).text((pad - bbox[0], pad - bbox[1]), ch, font=font, fill=255)
+    ImageDraw.Draw(img).text((pad - bbox[0], pad - bbox[1]), ch, font=font, fill=255, stroke_width=stroke, stroke_fill=255)
     a = np.asarray(img) >= 128
     if ch != " " and not a.any():
         raise SystemExit(f"bake_font: the font has no glyph for {ch!r}")
-    if ROUND > 0 and a.any():
-        inside = edt(a, ROUND + 1)
-        eroded = inside > ROUND
-        outside_of_eroded = edt(~eroded, ROUND + 1)
-        a = outside_of_eroded <= ROUND  # dilate the eroded shape: convex corners come back rounded
+    if rnd > 0 and a.any():
+        inside = edt(a, rnd + 1)
+        eroded = inside > rnd
+        outside_of_eroded = edt(~eroded, rnd + 1)
+        a = outside_of_eroded <= rnd  # dilate the eroded shape: convex corners come back rounded
     din = edt(a, SPREAD)       # inside: distance to the edge
     dout = edt(~a, SPREAD)     # outside: distance to the shape
     sd = np.where(a, din - 0.5, -(dout - 0.5))  # px, positive inside
@@ -76,12 +82,20 @@ def main():
     font = ImageFont.truetype(args.font, RENDER)
     ascent, descent = font.getmetrics()
 
+    small = ImageFont.truetype(args.font, int(RENDER * SUPER_SCALE))
+    cap_top = font.getbbox("X")[1]
     cells = []
     for ch in CHARS:
-        data, ox, oy = glyph_sdf(font, ch)
-        adv = font.getlength(ch)
+        if ch in SUPERS:
+            src = SUPERS[ch]
+            data, ox, oy = glyph_sdf(small, src, rnd=0, stroke=SUPER_STROKE)
+            oy = oy - small.getbbox(src, stroke_width=SUPER_STROKE)[1] + cap_top - int(RENDER * 0.06)
+            adv = small.getlength(src) + 2 * SUPER_STROKE + RENDER * 0.03
+        else:
+            data, ox, oy = glyph_sdf(font, ch)
+            adv = font.getlength(ch)
         cells.append((ch, data, ox, oy, adv))
-    digit_adv = max(c[4] for c in cells if c[0].isdigit())
+    digit_adv = max(c[4] for c in cells if c[0] in DIGITS)
 
     # Shelf packing.
     x = y = shelf = 0
@@ -119,8 +133,8 @@ def main():
         f.write("static const FontGlyph kFontGlyphs[] = {\n")
         for (ch, data, ox, oy, adv), (px, py) in zip(cells, places):
             h, w = data.shape
-            a = digit_adv if ch.isdigit() else adv
-            shift = (digit_adv - adv) / 2.0 if ch.isdigit() else 0.0
+            a = digit_adv if ch in DIGITS else adv
+            shift = (digit_adv - adv) / 2.0 if ch in DIGITS else 0.0
             f.write(f"    {{{ord(ch)}, {px}, {py}, {w}, {h}, {(ox + shift) / RENDER:.5f}f, {(oy - ascent) / RENDER:.5f}f, "
                     f"{a / RENDER:.5f}f}},\n")
         f.write("};\n")
@@ -128,8 +142,8 @@ def main():
 
     # Sample sheet: the atlas, and every string at two sizes rendered from the field (fill + dark stroke).
     os.makedirs(os.path.dirname(args.sample), exist_ok=True)
-    samples = ["0123456789", "×2  ×3  ×5  ÷2  ÷3", "LEVEL 12", "2,480", "CLEARED!", "SNUFFED OUT",
-               "HOLD AND DRAG", "NEXT  RETRY  RESUME", "FLOOD ×1,000", "SOUND  MUSIC  HAPTICS"]
+    samples = ["0123456789", "×2  ×3  ×5  ÷2  ÷3", "x²  x³  √x  ×π  x!  3x+4", "LEVEL 12", "2,480", "CLEARED!", "SNUFFED OUT",
+               "HOLD AND DRAG", "NEXT  RETRY  RESUME", "FLOOD ×1,000"]
     sheet = Image.new("RGB", (1200, 1100), (30, 26, 70))
     d = ImageDraw.Draw(sheet)
     glyphs = {c[0]: (c, p) for c, p in zip(cells, places)}
@@ -143,8 +157,8 @@ def main():
             for ch in s:
                 (c, (px, py)) = glyphs[ch]
                 _, data, ox, oy, adv = c
-                a = digit_adv if ch.isdigit() else adv
-                shift = (digit_adv - adv) / 2.0 if ch.isdigit() else 0.0
+                a = digit_adv if ch in DIGITS else adv
+                shift = (digit_adv - adv) / 2.0 if ch in DIGITS else 0.0
                 h, w = data.shape
                 img = Image.fromarray(data).resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.BILINEAR)
                 g = np.asarray(img).astype(np.float32) / 255.0

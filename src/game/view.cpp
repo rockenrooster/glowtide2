@@ -59,8 +59,22 @@ u32 gateColor(int kind) {
         case kGHeavy: return 0xFFC840;
         case kGReservoir: return 0x70FF90;
         case kGMystery: return 0xC080FF;
+        case kGAdd: return 0xA8FF50;
+        case kGSub: return 0xFF7040;
+        case kGPow: return 0x5A8CFF;
+        case kGRoot: return 0xFF4A4A;
+        case kGLog: return 0xFF8A60;
+        case kGPi: return 0x70FFE0;
+        case kGFact: return 0xF0F0FF;
+        case kGEquation: return 0x9AA4FF;
         default: return 0x60F0FF;
     }
+}
+
+// A hazard gate outside its window is not on the lane.
+bool gateHidden(const World& w, int g) {
+    const Gate& G = w.def.gates[g];
+    return G.t1 > 0 && (w.time() < G.t0 || w.time() >= G.t1);
 }
 
 }  // namespace
@@ -82,7 +96,7 @@ bool View::initGraphics(Renderer& r) {
     spikes_ = r.addMesh(buildSpikes());
     lamp_ = r.addMesh(buildLamp());
     for (int k = 0; k < kGateKinds; ++k) post_[k] = r.addMesh(buildGateFrame(k, 1.0f));
-    for (int k = 0; k < 6; ++k) geode_[k] = r.addMesh(buildGeode(k));
+    for (int k = 0; k < 7; ++k) geode_[k] = r.addMesh(buildGeode(k));
     for (int u = 0; u < kUCount; ++u) {
         barrel_[u] = tower_[u] = ally_[u] = ammo_[u] = -1;
         const int fam = kUpgrades[u].family;
@@ -780,7 +794,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
     // gates: posts, lintel, glass
     int ng = 0;
     for (int g = 0; g < w.def.gateCount; ++g) {
-        if (w.gateGone[g]) continue;
+        if (w.gateGone[g] || gateHidden(w, g)) continue;
         const Gate& G = w.def.gates[g];
         const int kind = w.gateKindNow(g);
         const float hw = w.gateHwNow(g);
@@ -821,7 +835,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         if (w.geodeState[g] != 1) continue;
         const Geode& G = w.def.geodes[g];
         const float bob = 0.6f + 0.15f * std::sin(t_ * 2.0f + float(g));
-        put(geode_[clampv(int(G.kind), 0, 5)], kProgStatic, {w.geodeX[g], bob, w.geodeZ[g]}, t_ * 0.7f + float(g), one * (G.radius / 0.9f), 0, one, 1.3f);
+        put(geode_[clampv(int(G.kind), 0, 6)], kProgStatic, {w.geodeX[g], bob, w.geodeZ[g]}, t_ * 0.7f + float(g), one * (G.radius / 0.9f), 0, one, 1.3f);
         if (w.geodeShield[g] > 0) put(barrier_, kProgStatic, {w.geodeX[g], 0, w.geodeZ[g] - tune.plateGap}, 0, {tune.plateWidth, 0.8f, 0.6f}, 0, {0.8f, 0.9f, 1.2f}, 1.5f);
         shadow(w.geodeX[g], w.geodeZ[g], 0.8f, 0.4f);
     }
@@ -1147,12 +1161,20 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         labels.text(s, sx, sy, size, rgba(color), rgba(0x0A0814), size * 0.12f, Align::Center, true, size * 0.15f);
     };
     for (int g = 0; g < w.def.gateCount; ++g) {
-        if (w.gateGone[g]) continue;
+        if (w.gateGone[g] || gateHidden(w, g)) continue;
         const Gate& G = w.def.gates[g];
         const int kind = w.gateKindNow(g);
         const float f = w.gateFactorShown(g);
         switch (kind) {
             case kGMystery: std::snprintf(buf, sizeof buf, "?"); break;
+            case kGAdd: std::snprintf(buf, sizeof buf, "+%d", G.k); break;
+            case kGSub: std::snprintf(buf, sizeof buf, "-%d", G.k); break;
+            case kGPow: std::snprintf(buf, sizeof buf, G.k >= 3 ? "x\xC2\xB3" : "x\xC2\xB2"); break;
+            case kGRoot: std::snprintf(buf, sizeof buf, "\xE2\x88\x9Ax"); break;
+            case kGLog: std::snprintf(buf, sizeof buf, "LOG"); break;
+            case kGPi: std::snprintf(buf, sizeof buf, "\xC3\x97\xCF\x80"); break;
+            case kGFact: std::snprintf(buf, sizeof buf, "x!"); break;
+            case kGEquation: std::snprintf(buf, sizeof buf, "%s", kFormula[clampv(G.k, 0, kFormulas - 1)].label); break;
             case kGDiv: std::snprintf(buf, sizeof buf, "\xC3\xB7%d", int(f)); break;
             case kGHeavy: std::snprintf(buf, sizeof buf, "\xC3\x97%d", int(f)); break;
             case kGReservoir: {
@@ -1164,15 +1186,28 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
             default: std::snprintf(buf, sizeof buf, "\xC3\x97%d", int(f)); break;
         }
         const float px = cam.pixelsPerMetre({w.gateX[g], 1.0f, G.z});
-        const float size = clampv(px * 1.05f, base * 1.1f, base * 3.0f) * (1.0f + 0.25f * gateFlash_[g]);
+        // the owner (2026-11-28): every label fits its gate; algebra in a smaller hand
+        float size = clampv(px * 1.05f, base * 1.1f, base * 3.0f) * (kind == kGEquation ? 0.72f : 1.0f);
+        const float room = 1.7f * w.gateHwNow(g) * px, wide = UiBatch::textWidth(buf, size);
+        if (wide > room) size = maxv(base * 0.6f, size * room / wide);
+        size *= 1.0f + 0.25f * gateFlash_[g];
         label({w.gateX[g] + w.m.gearOffset, 1.15f, G.z}, buf, (gateColor(kind) >> 2 & 0x3F3F3F) + 0xC0C0C0, size);  // near-white, a hint of the kind
         if (kind == kGHeavy) label({w.gateX[g] + w.m.gearOffset, 0.5f, G.z}, "HEAVY", 0xFFD870, maxv(base * 0.8f, size * 0.42f));
+        if (G.t1 > 0) {  // a hazard: how long it stays
+            std::snprintf(buf, sizeof buf, "%dS", maxv(1, int(G.t1 - w.time() + 0.99f)));
+            label({w.gateX[g] + w.m.gearOffset, 0.5f, G.z}, buf, 0xFF8080, maxv(base * 0.8f, size * 0.42f));
+        }
     }
     for (int g = 0; g < w.def.geodeCount; ++g) {
         if (w.geodeState[g] != 1) continue;
         formatShort(w.geodeShield[g] > 0 ? w.geodeShield[g] : w.geodeHp[g], buf, sizeof buf);
         label({w.geodeX[g], 1.9f, w.geodeZ[g]}, buf, w.geodeShield[g] > 0 ? 0xA0D8FF : 0xFFFFFF, base * 0.9f);
-        label({w.geodeX[g], 2.6f, w.geodeZ[g]}, kUpgrades[w.def.geodes[g].upgrade].name, 0xFFE070, base * 0.65f);
+        if (w.def.geodes[g].kind == kGeodeBoost) {  // a boost orb: its upgrade for a while
+            std::snprintf(buf, sizeof buf, "%s %dS", kUpgrades[w.def.geodes[g].upgrade].name, int(kBoostSeconds));
+            label({w.geodeX[g], 2.6f, w.geodeZ[g]}, buf, 0x90FFE0, base * 0.65f);
+        } else {
+            label({w.geodeX[g], 2.6f, w.geodeZ[g]}, kUpgrades[w.def.geodes[g].upgrade].name, 0xFFE070, base * 0.65f);
+        }
     }
     for (int r = 0; r < w.def.ringCount; ++r) {
         if (w.ringState[r] != 1) continue;

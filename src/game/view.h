@@ -74,7 +74,7 @@ private:
     int lamp_ = -1;
     int lantern_ = -1, pod_ = -1, pip_ = -1, lintel_ = -1, barrier_ = -1, snuffer_ = -1, ring_ = -1, mine_ = -1, spikes_ = -1, bumper_ = -1;
     int barrel_[sim::kUCount] = {}, tower_[sim::kUCount] = {}, ally_[sim::kUCount] = {}, ammo_[sim::kUCount] = {};
-    int post_[sim::kGateKinds] = {}, geode_[6] = {};
+    int post_[sim::kGateKinds] = {}, geode_[7] = {};
     Rig allyRig_[sim::kUCount];
     int globalMeshes_ = 0;
     int creature_[sim::kEKindsTotal][2];

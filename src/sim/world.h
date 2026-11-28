@@ -199,7 +199,7 @@ enum EventType : u8 {
     kEvGatePass,      // a = gate, b = passes this tick, v = the factor (x mean)
     kEvGateDiv,       // a = gate, b = shots snuffed
     kEvGateReveal,    // a = gate
-    kEvGateChange,    // a = gate, b = 0 flip, 1 corrupted, 2 healed, 3 jammed, 4 eaten, 5 frozen, 6 golden, 7 root
+    kEvGateChange,    // a = gate, b = 0 flip, 1 corrupted, 2 healed, 3 jammed, 4 eaten, 5 frozen, 6 golden, 7 root, 8 a hazard comes, 9 it goes
     kEvReservoir,     // a = gate, b = wisps poured this tick
     kEvHit,           // a = enemy kind, b = how (0 hurt, 1 armour, 2 shield, 3 null, 4 absorb, 5 reflect, 6 bubble)
     kEvKill,          // a = kind, b = elite, v = its full health
@@ -282,7 +282,13 @@ public:
     bool enemyPhased(int i) const;
     bool enemyHidden(int i) const;  // stealth, not yet seen
     float goalLeft() const;         // the share of the goal still to go
-    int rank(int upgrade) const { return upgrade > 0 && upgrade < kUCount ? ranks[upgrade] : 0; }
+    // An upgrade's rank: its own, or rank I while a boost orb's time runs.
+    int rank(int upgrade) const {
+        if (upgrade <= 0 || upgrade >= kUCount) return 0;
+        return ranks[upgrade] ? ranks[upgrade] : (tickCount < boostUntil[upgrade] ? 1 : 0);
+    }
+    void grantBoost(int upgrade);  // a boost orb opened: rank I for kBoostSeconds (more time if one runs)
+    i64 applyMath(int kind, int g, i64 p) const;  // a calculator gate on one shot's power (GateKind)
     // An upgrade's row index (its rank, I..III; the rows hold three) and the strength ranks IV and V add in ENDLESS.
     int ri(int upgrade) const { return clampv(rank(upgrade) - 1, 0, 2); }
     float over(int upgrade) const { return 1.0f + 0.4f * float(maxv(0, rank(upgrade) - 3)); }
@@ -342,6 +348,7 @@ public:
     int waveDone[kMaxWaves] = {};
     // the player's side
     u8 ranks[kUCount] = {};
+    i32 boostUntil[kUCount] = {};  // the tick a boost orb's upgrade ends
     i64 damageBy[kUCount] = {};      // damage dealt by each upgrade this level (0: plain wisps)
     float upgradeT[kUCount] = {};    // each upgrade's own timer
     u8 barrels[kMaxBarrels] = {};

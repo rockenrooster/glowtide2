@@ -36,6 +36,45 @@ int botByName(const char* name) {
     return -1;
 }
 
+namespace {
+
+// A straight line's gain through the working gates before zMax, as they will stand `look` seconds on: the shots it ends
+// with times each one's power, over a fresh shot's. In lane order: the calculator's gates do not commute (+3 then X^2
+// is 16, X^2 then +3 is 4).
+double lineGain(const World& w, float x, float t, float look, float zMax) {
+    int on[kMaxGates];
+    int n = 0;
+    for (int g = 0; g < w.def.gateCount; ++g) {
+        if (!w.gateWorking(g)) continue;
+        const Gate& G = w.def.gates[g];
+        if (G.z >= zMax) continue;
+        const float gx = (G.motion == kMoveSlide || G.motion == kMoveHop) ? gateXAt(G, t + look * (G.z / 9.0f)) : w.gateX[g];
+        if (std::fabs(x - gx) > w.gateHwNow(g)) continue;
+        int k = n++;
+        for (; k > 0 && w.def.gates[on[k - 1]].z > G.z; --k) on[k] = on[k - 1];
+        on[k] = g;
+    }
+    const double r0 = double(maxv<i64>(1, w.wispPower() / maxv<i64>(1, w.def.P)));
+    double C = 1.0, R = r0;
+    for (int q = 0; q < n; ++q) {
+        const int g = on[q];
+        const Gate& G = w.def.gates[g];
+        const int kind = w.gateKindNow(g);
+        if (kind >= kGAdd) {
+            gateModel(kind, G.k, C, R);
+            continue;
+        }
+        const float f = w.gateFactorShown(g);  // with KINDLE, GOLDEN TOUCH, sabotage
+        if (kind == kGDiv) gateModel(kGDiv, i32(maxv(1.0f, f)), C, R);
+        else if (kind == kGMystery || kind == kGReservoir) gateModel(kind, 0, C, R);
+        else if (kind == kGHeavy) gateModel(kGHeavy, i32(f), C, R);
+        else if (f > 0) C *= double(f);
+    }
+    return C * R / r0;
+}
+
+}  // namespace
+
 Input Bot::act(const World& w) {
     Input in;
     in.firing = true;
@@ -59,20 +98,8 @@ Input Bot::act(const World& w) {
     }
     for (int c = 0; c < kCandidates; ++c) {
         const float x = lo + (hi - lo) * float(c) / float(kCandidates - 1);
-        // the straight line's product through the gates as they will stand
-        double prod = 1.0;
-        for (int g = 0; g < w.def.gateCount; ++g) {
-            if (!w.gateWorking(g)) continue;
-            const Gate& G = w.def.gates[g];
-            const float gx = (G.motion == kMoveSlide || G.motion == kMoveHop) ? gateXAt(G, t + look * (G.z / 9.0f)) : w.gateX[g];
-            if (std::fabs(x - gx) > w.gateHwNow(g)) continue;
-            const int kind = w.gateKindNow(g);
-            const float f = w.gateFactorShown(g);
-            if (kind == kGDiv) prod /= maxv(1.0f, f);
-            else if (kind == kGMystery) prod *= 1.5;
-            else if (kind == kGReservoir) prod *= 1.3;
-            else if (f > 0) prod *= double(f);
-        }
+        // the straight line's gain through the gates as they will stand
+        const double prod = lineGain(w, x, t, look, 1e9f);
         float score = float(std::log2(maxv(0.05, prod)));
         // walls on the line cost time: the seconds of this line's stream they would take
         for (int b = 0; b < w.def.barrierCount; ++b) {
@@ -80,15 +107,7 @@ Input Bot::act(const World& w) {
             const Barrier& B = w.def.barriers[b];
             const float x0 = B.x0 + w.barrierShift[b], x1 = B.x1 + w.barrierShift[b];
             if (x < x0 || x > x1) continue;
-            double below = 1.0;  // the product under the wall
-            for (int g = 0; g < w.def.gateCount; ++g) {
-                const Gate& G = w.def.gates[g];
-                if (G.z >= B.z || !w.gateWorking(g) || std::fabs(x - w.gateX[g]) > w.gateHwNow(g)) continue;
-                const int kind = w.gateKindNow(g);
-                const float f = w.gateFactorShown(g);
-                if (kind == kGDiv) below /= maxv(1.0f, f);
-                else if (f > 0 && kind != kGReservoir && kind != kGMystery) below *= double(f);
-            }
+            const double below = lineGain(w, x, t, 0.0f, B.z);  // the gain under the wall
             const double rate = double(w.fireRate()) * double(w.wispPower()) * maxv(0.1, below);
             const double secs = double(w.barrierHealth[b]) / maxv(1.0, rate);
             score -= float(minv(6.0, std::log2(1.0 + secs)));
@@ -127,7 +146,8 @@ Input Bot::act(const World& w) {
                 const float d = std::fabs(x - w.geodeX[gI]);
                 const float reach = policy == kBotNovice ? 0.9f : 1.3f;
                 if (d > reach) continue;
-                score += 2.6f * upgradeWorth(w.def.geodes[gI].upgrade) * (0.4f + left) * (1.0f - d / reach);
+                const float boost = w.def.geodes[gI].kind == kGeodeBoost ? 0.35f : 1.0f;  // a boost orb lasts 8 s
+                score += 2.6f * boost * upgradeWorth(w.def.geodes[gI].upgrade) * (0.4f + left) * (1.0f - d / reach);
             }
             for (int r = 0; r < w.def.ringCount; ++r) {
                 if (w.ringState[r] != 1) continue;

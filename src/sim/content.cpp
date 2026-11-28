@@ -223,9 +223,11 @@ const MountainDef kMountains[51] = {
 #undef NOPH
 
 // name, line, enemies, upgrades, mountains, P, fight, margin, novice, maxMul, maxDiv, maxHeavy
+// Margins: worlds 1 and 2 raised (0.40 -> 0.90, 0.32 -> 0.60) on 2026-11-28, the owner: "the default enemies seem to be
+// too strong" (the bake makes the enemy the strongest greedy beats with this margin to spare).
 const WorldDef kWorldDefs[kWorlds] = {
-    {"DAWNREACH", "A causeway over a sea of cloud", {1, 2, 3, 4, 5}, {1, 2, 3, 4, 5}, {1, 2, 3, 4, 5}, 1, 0.15f, 0.40f, 0.9f, 5, 3, 0},
-    {"EMBERDEEP", "A bridge over rivers of fire", {6, 7, 8, 9, 10}, {6, 7, 8, 9, 10}, {6, 7, 8, 9, 10}, 2, 0.17f, 0.32f, 0.9f, 10, 5, 3},
+    {"DAWNREACH", "A causeway over a sea of cloud", {1, 2, 3, 4, 5}, {1, 2, 3, 4, 5}, {1, 2, 3, 4, 5}, 1, 0.15f, 0.90f, 0.9f, 5, 3, 0},
+    {"EMBERDEEP", "A bridge over rivers of fire", {6, 7, 8, 9, 10}, {6, 7, 8, 9, 10}, {6, 7, 8, 9, 10}, 2, 0.17f, 0.60f, 0.9f, 10, 5, 3},
     {"FROSTVEIL", "Ice-glass under the aurora", {11, 12, 13, 14, 15}, {11, 12, 13, 14, 15}, {11, 12, 13, 14, 15}, 5, 0.19f, 0.26f, 0.7f, 10, 5, 3},
     {"VERDANT HOLLOW", "Roots through a glowing jungle", {16, 17, 18, 19, 20}, {16, 17, 18, 19, 20}, {16, 17, 18, 19, 20}, 10, 0.21f, 0.22f, 0.7f, 20, 10, 5},
     {"STORMCROWN", "Sky islands in the storm", {21, 22, 23, 24, 25}, {21, 22, 23, 24, 25}, {21, 22, 23, 24, 25}, 20, 0.23f, 0.18f, 0.7f, 20, 10, 5},

@@ -7,8 +7,8 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
 
 | Part | State |
 |---|---|
-| Simulation (`src/sim`) | Done: 50 upgrades, 50 enemies (plus 5 children), 50 mountains with parts, phases and Titan scripts, 8 gate kinds to ×50 and ÷20, the damage model, waves, bots (greedy, novice, podless, drafter), the level machine (calendar, 23 recipes), ENDLESS stages. Unit tests: 2,095 checks (with the sound's) |
-| The bake | All 600 levels baked into `src/sim/levels_baked.inc` (see "The bake" below) |
+| Simulation (`src/sim`) | Done: 50 upgrades, 50 enemies (plus 5 children), 50 mountains with parts, phases and Titan scripts, 16 gate kinds (×50 and ÷20, the calculator's eight, hazards), boost orbs, the damage model, waves, bots (greedy, novice, podless, drafter), the level machine (calendar, 33 recipes), ENDLESS stages. Unit tests: 2,169 checks (with the sound's) |
+| The bake | Levels 1-100 baked again after the calculator pass (the owner: "just do balancing for the first 100 levels until we have it finalized"); 101-600 keep the earlier bake's rows and are not balanced for the new gates (see "The bake" below) |
 | Renderer (`src/gfx`) | Done: HDR forward renderer (R11G11B10F), bloom pyramid, ACES composite with each world's grade, FXAA; signed-distance models meshed at start-up (creatures with per-part animation, mountains pre-broken into 40 chunks, towers, barrels, allies, gates, crystals, props); instanced meshes; shots and the flood's light map; particles; decals; beams; glass gates; a screen-space sky. Three tiers picked by a GPU probe |
 | View (`src/game/view.cpp`) | Done: every sim event becomes particles, beams, rings, numbers, camera kicks, hit-stops; the mountain cracks at 75/50/25% and falls chunk by chunk with dawn |
 | Screens and flow | Done: HOME (raised shot, PLAY, ENDLESS, ARMORY, LEVELS, update pill), LEVELS with the world strip, ARMORY (three tabs, fifty tiles each, the met thing's model turning), ENDLESS and DAILY TIDE, the draft and curses, results (stars, crown, time, tide, MVP), lose with a counter tip, PAUSE, SETTINGS (sound, music, haptics, auto-fire, reduce flashing, damage numbers, QUALITY, reset), first-meeting cards at 30% speed |
@@ -41,6 +41,36 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
 
 ## Fixed on 2026-11-28
 
+- **The calculator** (the owner: "we have just multiply and divide when we have tons and tons of symbols to use …
+  even algebra gates"): eight new gate kinds that work on each shot's power, in lane order: +k, −k, x² and x³, √x, LOG,
+  ×π, x!, and **equations**: 25 sums built from those symbols (x²+1, (x+1)², √(x+8), πx², x³-5, x!-x …), good ones,
+  traps (x²-x, 1÷x, x÷π) and secret jackpots ((x²)², (x+3)!, (2x)!, (x!)²; the owner: "some are allowed to be crazy
+  OP because most people won't even know what the equations equal": the bots and the sizing count a jackpot as ×1, so
+  it stays a bonus). No plain kx+b (the owner: "×2 is the same as 2x"). Equations stand in for 10% of multiply gates
+  from level 8, appear as traps, and fill the Algebra recipe; they are drawn in a smaller hand (GD 5.1 has the rules
+  and the level each symbol opens at). A raising gate makes a shot at most 1,000,000 units (chained squares had run to
+  the integers' end and cleared levels 8 and 22 in 5 s). Every gate label shrinks to fit its gate; the font gained
+  ² ³ √ π and a lowercase x (the baker's corner rounding had erased the thin strokes of the small ² and ³: they are
+  drawn from the digits without it). **Hazards**: bad gates that sweep across the lane for 7 s (a zap in, a whoosh
+  out, their seconds under the label). **Boost orbs**: one of seven upgrades for 8 s ("+KINDLE 8S"), not kept. The
+  bots and the sizing read lines with one count × power model; unit tests (2,573 checks) cover the math, every
+  equation's flavour, the model's order, a hazard's window and a boost's seconds.
+- **Different levels one after another** (the owner: the first ten "feel very samey"): ten new recipes (GD 12.4); the
+  first ten levels are each their own (Funnel, Plus or times, Stagger, Mind the minus, Square it, Sweepers, The vault,
+  Algebra, Trap field, The calculator); after them a hash picks a recipe and never the level before's. Hazards come in
+  about a third of the levels past ten, boost orbs in about half. Pictures: `captures\gates\sheet_a.png`, `sheet_b.png`.
+- **Softer early game**: the lantern fires 6 wisps a second, not 12 (the owner's 0.5×). **A gloom is one shot** (the
+  owner: "copy the default enemies hp for glowtide 1 … just one HP"): `U` = `P` (1 in world 1) and the base flow's
+  count carries the strength, up to 24 a second (48 in the first ten, where every gloom is now 1 HP), heavier glooms
+  only past that; a strength under one shot a gloom shrinks the waves instead. The bake's margin for worlds 1 and 2
+  went from 0.40 / 0.32 to 0.90 / 0.60 (greedy must beat enemies that much stronger: the enemy it leaves is weaker).
+- **The bake of levels 1-100** (the owner: "just do balancing for the first 100 levels until we have it finalized"):
+  100 of 100 accepted in 155 s (the first try rejected 44, a trap field the novice could not thread, and 55, a
+  gauntlet whose fixed waves greedy could not beat at any strength: trap fields got narrower traps, and weak enemies
+  now come as smaller waves); the first ten again with the 48-a-second flow; Titan 60 tuned (both bots win, a 35-48 s
+  fight); ENDLESS stage scales regenerated. ENDLESS lost a run on stage 1 (a swarm walked a stream down the lane
+  before its equations): a stage now sizes its enemy on the stream 40% up the lane, not 60%; eight drafter runs all
+  pass stage 20 (they end at 23-37). Levels 101-600 keep their old rows and are not balanced for the new gates.
 - **No more festivals** (the owner: "get rid of the geode levels that are meaningless"): each world's locals 5 and 35
   were festivals (no enemy, no mountain, could not be lost; a rain of geodes whose upgrades ended with the level). They
   are sieges now, baked like the rest (`--sim bake --list 5,35,65,...,575`; report `captures\levels\bake_festivals.md`).

@@ -25,6 +25,7 @@ int blastDepth = 0;  // BLAST CORE's chain reactions are capped (a kill inside a
 void World::upgradesInit() {
     for (int u = 0; u < kUCount; ++u) {
         ranks[u] = 0;
+        boostUntil[u] = 0;
         damageBy[u] = 0;
         upgradeT[u] = 0;
     }
@@ -78,6 +79,12 @@ void World::placeTower(int kind) {
             return;
         }
     }
+}
+
+void World::grantBoost(int u) {
+    if (u <= 0 || u >= kUCount) return;
+    boostUntil[u] = maxv(boostUntil[u], tickCount) + int(kBoostSeconds * 60.0f);
+    addEvent(kEvUpgrade, launcherX, kMuzzleZ, u, 1, i64(kBoostSeconds));  // v: its seconds (a boost, not a rank)
 }
 
 void World::grant(int u) {

@@ -151,6 +151,78 @@ static void testGates() {
     }
 }
 
+// The calculator's gates on one shot's power (P = 1), the lane-order model the bots and the sizing use, a hazard's
+// window, a boost's seconds.
+static void testCalculator() {
+    World w;
+    LevelDef d = bareLane();
+    d.P = 1;
+    const int kinds[8] = {kGAdd, kGSub, kGPow, kGRoot, kGLog, kGPi, kGFact, kGEquation};
+    for (int k = 0; k < 8; ++k) {
+        d.gates[k] = Gate{};
+        d.gates[k].z = 10.0f + 2.0f * float(k);
+        d.gates[k].hw = 1;
+        d.gates[k].kind = u8(kinds[k]);
+        d.gates[k].k = 3;
+    }
+    d.gates[2].k = 2;  // x squared
+    d.gates[7].k = 2;  // (x+1) squared
+    d.gateCount = 8;
+    w.init(d);
+    G2_CHECK(w.applyMath(kGAdd, 0, 4) == 7);
+    G2_CHECK(w.applyMath(kGSub, 1, 4) == 1 && w.applyMath(kGSub, 1, 2) == 0);
+    G2_CHECK(w.applyMath(kGPow, 2, 5) == 25);
+    G2_CHECK(w.applyMath(kGRoot, 3, 17) == 4);
+    G2_CHECK(w.applyMath(kGLog, 4, 12345) == 5);
+    G2_CHECK(w.applyMath(kGFact, 6, 4) == 24);
+    G2_CHECK(w.applyMath(kGEquation, 7, 3) == 16);
+    // every equation: a label, sums that never go below 0 or overflow, flavours that hold (good ones never shrink a
+    // shot, traps snuff a fresh or a doubled one, jackpots are huge by a shot of 6)
+    for (int f = 0; f < kFormulas; ++f) {
+        G2_CHECK(kFormula[f].label && kFormula[f].label[0]);
+        for (const i64 r : {i64(0), i64(1), i64(2), i64(7), i64(1000000), i64(1000000000000LL), INT64_MAX / 4})
+            G2_CHECK(formulaEval(f, r) >= 0);
+        if (kFormula[f].flavor == kFxGood) {
+            for (i64 r = 1; r <= 20; ++r) G2_CHECK(formulaEval(f, r) >= r);
+            G2_CHECK(formulaEval(f, 2) > 2);
+        }
+        if (kFormula[f].flavor == kFxTrap) G2_CHECK(formulaEval(f, 1) == 0 || formulaEval(f, 2) == 0);
+        if (kFormula[f].flavor == kFxOP) G2_CHECK(formulaEval(f, 6) >= 1000);
+    }
+    G2_CHECK(formulaEval(22, 1) == 24 && formulaEval(11, 1) == 3 && formulaEval(14, 1) == 3);  // (x+3)!, √(x+8), πx²
+    // a jackpot is unknown to the model; a known one is read
+    double Cj = 1, Rj = 3;
+    gateModel(kGEquation, 8, Cj, Rj);
+    G2_CHECK(Cj == 1 && Rj == 3);
+    gateModel(kGEquation, 2, Cj, Rj);
+    G2_CHECK(Rj > 15.9 && Rj < 16.1);
+    // the model: +3 then X squared is 16 from a fresh shot, the other way round 4
+    double C = 1, R = 1;
+    gateModel(kGAdd, 3, C, R);
+    gateModel(kGPow, 2, C, R);
+    G2_CHECK(C * R > 15.9 && C * R < 16.1);
+    C = 1, R = 1;
+    gateModel(kGPow, 2, C, R);
+    gateModel(kGAdd, 3, C, R);
+    G2_CHECK(C * R > 3.9 && C * R < 4.1);
+    // a hazard works only inside its window
+    d.gates[0].t0 = 1.0f;
+    d.gates[0].t1 = 2.0f;
+    w.init(d);
+    w.enemyOff = true;
+    Input in;
+    G2_CHECK(!w.gateWorking(0));
+    for (int t = 0; t < 90; ++t) w.tick(in);
+    G2_CHECK(w.gateWorking(0));
+    for (int t = 0; t < 60; ++t) w.tick(in);
+    G2_CHECK(!w.gateWorking(0));
+    // a boost: the rank for kBoostSeconds, then gone
+    w.grantBoost(kUQuickfire);
+    G2_CHECK(w.rank(kUQuickfire) == 1);
+    for (int t = 0; t < int(kBoostSeconds * 60.0f) + 2; ++t) w.tick(in);
+    G2_CHECK(w.rank(kUQuickfire) == 0);
+}
+
 static void testDamage() {
     World w;
     LevelDef d = bareLane();
@@ -274,6 +346,7 @@ int main() {
     testTrig();
     testContent();
     testGates();
+    testCalculator();
     testDamage();
     testLevels();
     testDeterminism();

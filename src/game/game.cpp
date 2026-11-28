@@ -842,6 +842,11 @@ void Game::tick() {
             }
             case kEvUpgrade: {
                 const int u = clampv(ev.a, 1, kUCount - 1);
+                if (ev.v > 0) {  // a boost orb: the upgrade for a few seconds, not kept in the tray
+                    std::snprintf(b, sizeof b, "+%s %dS", kUpgrades[u].name, int(ev.v));
+                    pushBanner(b, kAqua, upgradeShort(u));
+                    break;
+                }
                 if (kUpgrades[u].family != kFamBlessing) {
                     bool have = false;
                     for (int t = 0; t < trayCount_; ++t) have = have || trayOrder_[t] == u;

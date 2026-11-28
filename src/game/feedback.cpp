@@ -132,6 +132,8 @@ void Feedback::onTick(const World& w, float t) {
             case kEvGateChange:
                 if (e.b == 5) play(kSndFreeze, 0.5f, pan(e.x));
                 else if (e.b == 6) play(kSndChime, 0.45f, pan(e.x), 1.5f);
+                else if (e.b == 8) play(kSndZap, 0.55f, pan(e.x), 0.7f);    // a hazard sweeps in
+                else if (e.b == 9) play(kSndWhoosh, 0.3f, pan(e.x), 1.3f);  // and away
                 else play(kSndCrack, 0.4f, pan(e.x), 1.2f);
                 break;
             case kEvReservoir:

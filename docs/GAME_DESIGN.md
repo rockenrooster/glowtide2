@@ -30,7 +30,7 @@ two crowds and a front line, the flood wins, a choice every two seconds, no fric
 | Time | What happens |
 |---|---|
 | before | The lane: lantern at the bottom, gate rows up the causeway, the mountain filling the top of the screen with its health number. `HOLD AND DRAG` pulses. Nothing moves until the touch |
-| touch | The level starts; the lantern pours 12 wisps a second where the thumb aims. It starts bare: every upgrade is won inside the level (section 10). Glooms leave the mountain 1.5 s later |
+| touch | The level starts; the lantern pours 6 wisps a second where the thumb aims. It starts bare: every upgrade is won inside the level (section 10). Glooms leave the mountain 1.5 s later |
 | +1 s | The stream reaches ×4, then a heavy ×3 gate: four times as many wisps, each three times as strong |
 | +3 s | A geode drifts down the left edge, health 2.4K. The best gates are on the right. Cracking it costs the flood for two seconds |
 | +5 s | The flood pins the front line high. A banner: `WAVE 1 · SHELLBACKS ×12`. Armoured beetles shrug off light wisps (sparks); the heavy gate's line cracks them |
@@ -74,7 +74,8 @@ Desktop: mouse held = finger, A/D or arrows move, Space fires, P pause, Esc back
 
 ### 4.2 Firing
 
-The lantern fires `FIRE_RATE` = 12 wisps a second from one shot counter (G1 5.2: a press fires at once, tapping never
+The lantern fires `FIRE_RATE` = 6 wisps a second (12 until the owner halved it on 2026-11-28: "less intense in early
+game") from one shot counter (G1 5.2: a press fires at once, tapping never
 beats holding). A wisp leaves at (`aimX` ± 0.07, 1.0) at `WISP_SPEED` = 9 m/s straight up the lane, power 1.
 Barrels (10.2) fire their own ammunition from the same muzzle on their own counters while the finger is down.
 
@@ -117,6 +118,33 @@ gate, inherited by clones; G1 5.4's crossing test). Beams (railgun) split at gat
 | Flip | ×k / ÷k | Alternates between ×k and ÷k every 3 s, with a 0.5 s warning flicker | k 2-10 | World 3 |
 | Charging | ×2 → ×k | Starts ×2; every 40 × (level power unit) of power through it raises it by 1, up to `k`; drops back 1 a second when unfed | k 10-50 | World 5 |
 | Countdown | ×k ↓ | Starts ×k; every 100 shots through it lowers it by 1, down to ×2 | k 20-50 | World 6 |
+
+**The calculator's keys** (the owner, 2026-11-28: "addition subtraction, powers, logs, square roots, pi … even algebra
+gates"). They act on each shot's power in units of `P` (r = power / P), so their order on a line matters (+3 then x² is
+16 from a fresh shot; x² then +3 is 4). Root, log, power and factorial leave a shot weaker than one unit alone (the root
+of 1 is 1: they only bite a shot something made stronger). Labels use a lowercase x; algebra is drawn smaller; every
+label shrinks to fit its gate.
+
+| Kind | Label | Rule | Colour | From (campaign level) |
+|---|---|---|---|---|
+| Plus | +k | r + k | lime | 2 |
+| Minus | −k | r − k; a shot at 0 is snuffed | orange | 4 |
+| Power | x² x³ | r² or r³ | blue | 5 (x³ from 40) |
+| Equation | x²+1, (x+1)², √(x+8), πx², x!-x, (x+3)! … | One of 25 sums built from the keys above (`kFormula` in `world.cpp`): good ones, ones that turn on the shot's size, traps that snuff a fresh or a strong shot (x²-x, 1÷x, x÷π), and jackpots ((x²)², (x³)², (x+2)!, (x+3)!, (2x)!, (x!)²). Only sums whose symbols are open appear. Sprinkled in place of 10% of multiply gates from level 8, as traps, and whole rows in the Algebra recipe. The owner (2026-11-28): "×2 is the same as 2x", so no plain kx+b; "some are allowed to be crazy OP because most people won't even know what the equations equal": the bots and the sizing treat a jackpot as unknown (×1), so it stays a bonus | periwinkle | 8 |
+| Root | √x | ⌊√r⌋ | red | 9 |
+| Log | LOG | r's digit count (12,345 → 5) | coral | 9 |
+| Pi | ×π | three shots, each ×355/339 (×π in all) | aqua | 12 |
+| Factorial | x! | r! (r capped at 20) | white | 45 |
+
+GOLDEN TOUCH on a calculator gate: no harm, twice the good. The bots and the level sizing read a line in lane order
+with one model (`gateModel`: count × per-shot power). A raising gate (x², x!, an equation) makes a shot at most
+1,000,000 units (`kMaxShotUnits`): chained squares otherwise reach the integers' end in a few rows, and no mountain the
+bake can size survives one such shot.
+
+**Hazards**: a bad gate (÷ or minus) that sweeps across the lane for 7 s from a set time (a zap when it comes, a
+whoosh when it goes, its seconds left under its label), from level 6. **Boost orbs**: a glowing orb with one of
+QUICKFIRE, RADIANT, KINDLE, WIDEN, RICOCHET, PHASING, LUCKY STAR for 8 s (banner "+QUICKFIRE 8S" and the short line;
+not kept in the tray), from level 6.
 
 Movement (G1's, any kind): sliding (eased triangle wave), hopper (jumps between two places), breathing (half-width
 swings). A gate never has two movements.
@@ -201,7 +229,11 @@ chains.
 Three numbers per level, set by the bake (12.6), make towers, powers and enemies scale with the level without
 special cases:
 
-- `U`, the **health unit**: an enemy's health is its kind's factor × `U`.
+- `U`, the **health unit**: an enemy's health is its kind's factor × `U`. A gloom is one shot (`U` = `P`; in world 1
+  1 HP, as in G1: the owner, 2026-11-28) and the base flow's count carries the bake's strength, up to 24 glooms a
+  second (48 in the first ten levels, so every gloom there is 1 HP; G1's level 9 sent 43); past that they grow heavier
+  instead of crowding the lane (G1 merged them at its cap). A strength under one shot a gloom shrinks the waves
+  instead (down to a fifth).
 - `P`, the **power unit**: the power of fired shots and the damage of towers, powers and allies are their kind's
   factors × `P`. In world 1 `P` = 1 (a wisp has power 1, as in G1); it grows as gate chains grow, so the stream's
   arithmetic stays readable.
@@ -412,7 +444,7 @@ next world's dressing (G1 VD 16's rule), so play never stops.
 | Specials | Holdout 15, 45; Gauntlet 25, 55 (Festival 5, 35 removed 2026-11-28: Sieges now) |
 | Elites | From 30 |
 | Hard spikes | One in every 8 to 12 levels (12.6) |
-| New gate kinds | World 1: × ÷ +N; 2: heavy; 3: mystery, flip; 5: charging; 6: countdown. A gate kind's first level is gentle |
+| New gate kinds | World 1: × ÷ +N, and the calculator's (5.1: + 2, − 4, x² 5, hazards and boosts 6, equations 8, √ and LOG 9, π 12, x³ 40, x! 45); 2: heavy; 3: mystery, flip; 5: charging; 6: countdown. A gate kind's first level is gentle |
 
 ### 12.4 Recipes
 
@@ -430,6 +462,20 @@ Treasure walls, Hopscotch, The narrows, Dawn line, The long walk, Two towers, Fe
 | Moving fortress | Gates follow the walking or drifting mountain's side |
 | Chain lightning | Narrow gates in a zig-zag a fan or a ricochet threads |
 | Charge it | One charging gate in the middle and decoys around it |
+| Plus or times | +1, +2, +3 up one side, ×2s up the other |
+| Mind the minus | Each row a multiplier, a +N and a −N in a new order: weave |
+| Square it | +N gates, then an x² on that line, then multipliers; a minus trap between the lines |
+| Sweepers | Terraces, and bad gates that sweep in for a few seconds |
+| Algebra | Rows of equations, one good in each: which is best depends on the power the line has gathered |
+| Trap field | Narrow minus, ÷ and trap-equation gates across each row; one safe multiplier that moves row to row |
+| Pi road | ×π up one side, ×3 with a divider up the other |
+| The factorial | +N gates feed an x! behind a wall |
+| Rush hour | Sparse rows and boost orbs one after another |
+| The calculator | Every row three different keys |
+
+The first ten levels are each their own recipe (the owner, 2026-11-28: they "feel very samey"): Funnel, Plus or times,
+Stagger, Mind the minus, Square it, Sweepers (with the first boost orb), The vault, Algebra, Trap field, The calculator.
+After them a hash picks from the open recipes and never repeats the level before's.
 
 Lane classes: Sprint (`LEN` 36, 3 rows), Standard (40-44, 4-5 rows), Long (48-50, 5-6 rows). The recipe catalogue is
 data; P5 builds G1's twenty (ported) and these eight, and the executor may add more under the same acceptance as G1

@@ -4,7 +4,7 @@
 
 #define G2_TUNING(X)                                                                                                  \
     /* ---- gameplay (GAME_DESIGN 6) ---- */                                                                         \
-    X(fireRate, 12.0f)          /* wisps a second */                                                                 \
+    X(fireRate, 6.0f)           /* wisps a second (12 until the owner's 0.5x, 2026-11-28) */                                                               \
     X(wispSpeed, 9.0f)          /* m/s up the lane */                                                                \
     X(gloomSpeed, 3.2f)                                                                                              \
     X(bruteSpeed, 2.0f)                                                                                              \

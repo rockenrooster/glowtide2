@@ -526,7 +526,9 @@ int cmdEndless(const Opt& o) {
             held[offers[pick]] = u8(minv(5, held[offers[pick]] + 1));
         }
         reached20 += stage > 20 ? 1 : 0;
-        std::printf("[endless] seed %d reached stage %d\n", s, stage);
+        std::printf("[endless] seed %d reached stage %d (%s at %.0f s of T %.0f, core %d, mountain %.0f%% left)\n", s, stage,
+                    w.result == Result::Lose ? "lost" : w.result == Result::Win ? "won" : "stalled", w.time(), w.def.targetT,
+                    w.core, 100.0 * double(w.m.hp) / double(maxv<i64>(1, w.m.hpMax)));
     }
     std::printf("[endless] stage 20+ in %d of %d\n", reached20, o.seeds);
     return 0;
