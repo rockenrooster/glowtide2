@@ -28,6 +28,29 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
 - Pictures of every screen and of worlds 1, 2, 4, 5, 8 in play (`captures\g2\`), and a strip of the fall.
 - Shaders: every one validated by glslangValidator as GLSL ES 3.00 at build time.
 
+## Fixed on 2026-11-28
+
+- **The shots** (the owner: "Those projectiles do not look like updated or upgraded glowtide 1 projectiles at all"):
+  rebuilt as GLOWTIDE's teardrop wisps grown up: a three-tone body with a white-hot core, the tip leaning and
+  wobbling, the hop as they fly, the pop at every gate, plus a halo of their own light, a streak behind them and heat
+  (gold to white-hot to electric blue-white as their power climbs). Bodies are written to depth so a flood sorts
+  itself; at dawn they turn round with happy eyes. Glooms lifted toward GLOWTIDE's purple; lamp posts along the
+  causeway; gate labels big and white again.
+- **Armour** glanced for nothing (power at or under the armour did no damage): armoured kinds were immune to a plain
+  flood, and eight levels could not be accepted by the bake. A weak shot now glances for a quarter of its power and is
+  spent; heavy and piercing shots stay the counters (GD 12.6's counter test).
+- **ROOT BURROWER** surfaces at 13 m (8 m: a few at once always bit the core).
+- **ENDLESS crashed** past rank III: the upgrade rows hold three ranks and ranks IV and V read past them (a divide by
+  zero in STATIC). Lookups are clamped; ranks IV and V add 40% each to barrels, towers, allies, mines and charms, and
+  powers come round faster. Campaign results are bit-identical (same determinism hashes).
+- **ENDLESS stages** are sized like the baked campaign (each mountain form's median health scale, each world's median
+  enemy scale: `src/sim/stage_scales.inc` from `glowtide2_headless --sim stagescales`).
+- **The bake** searches deeper (the mountain halves until greedy wins at all; five passes for the novice line);
+  `--list` re-bakes chosen levels.
+- **NDK r29's clang crashed** compiling `Game::makeDraft`; the next stage's lookup is now its own function.
+- The APK was checked on an emulator (`Glowtide2_API35`, Android 15, SwiftShader GLES 3.0, arm64 translation): it
+  starts, compiles every shader and plays (no phone was free: the S25 had the owner's Claude app in front).
+
 ## Choices made for the owner (deviations from the plan)
 
 - **Fork base**: GLOWTIDE's tree (not SQUADRANT's shell): its platform, app loop, updater, save and scripts carried
@@ -59,4 +82,16 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
 
 ## The bake
 
-(Filled in when the full 600-level bake finishes.)
+- Full run (2026-11-28, 4 cores, 66 minutes): 597 of 600 levels accepted on every line the bake checks (greedy wins
+  with the world's margin, the novice wins its share of seeds, greedy's time); the three Titans it could not accept
+  (60, 480, 540) were re-baked with the deeper search (`--list`).
+- Kinds: 480 sieges, 50 fortresses, 10 Titans, 20 holdouts, 20 gauntlets, 20 festivals. Greedy's time over the
+  levels it timed: mean 0.88 T; 300 of 538 inside 0.82-1.0 T.
+- The Titans were then tuned on their own (`--sim titantune`; greedy must win three seeds): 60 0.76 T, 120 0.55,
+  180 0.68, 240 0.80, 300 0.59, 360 0.65, 420 0.91, 540 0.74 with the novice winning; **480 (0.16 T) and 600, the
+  finale (0.06 T), stay short fights the novice bot does not win**: the bots cannot read those Titans' late moves
+  (shield rings, maws). For the owner to play and judge.
+- ENDLESS (`--sim endless --bot drafter`, ten seeds): every run passes stage 20, three of ten pass 40, runs end at
+  stages 29-42 (GD 13: 20 in 80%, 40 in 30%). Compounding is 60% a stage past stage 15 (GD said 16% past 20: a
+  drafted rank-V build outgrew it).
+- The worth test (each upgrade against SENTRY TURRET) was not run in this session.
