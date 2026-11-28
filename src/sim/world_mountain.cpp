@@ -472,7 +472,7 @@ void World::mountainTick(float dt) {
                 if (A.t >= p[0]) {
                     A.t = 0;
                     int conv = 0;
-                    for (int i = 0; i < s.n; ++i) {
+                    for (int i = 0; i < s.n && conv < 12; ++i) {  // at most 12 a beat: a bigger flood is not a bigger army
                         if (s.power[i] <= 0 || s.z[i] < face - p[2]) continue;
                         if (((u32(s.seed[i]) * 11u + u32(tickCount)) % 1000u) < u32(p[1] * 1000.0f)) {
                             s.power[i] = 0;

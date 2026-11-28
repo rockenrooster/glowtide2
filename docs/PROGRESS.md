@@ -48,8 +48,24 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
 - **The bake** searches deeper (the mountain halves until greedy wins at all; five passes for the novice line);
   `--list` re-bakes chosen levels.
 - **NDK r29's clang crashed** compiling `Game::makeDraft`; the next stage's lookup is now its own function.
+- **Upgrades that did nothing** (found by the worth test): GOLDEN TOUCH and MOMENTUM were never wired into the
+  simulation; STATIC counted hits per shot (a wisp hits once, so it never sparked); RICOCHET kicked every wisp sliding
+  along an edge back across the lane at 2.5 m/s, pulling the stream off the gates it was aimed through (taking it made
+  a run slower). All four work now; a gate that turns gold glows and chimes.
+- **Shots in the wrong unit**: MORTAR shells never meet a gate, so a power in `P` was nothing to enemies sized in `U`
+  (`U` is a thousand to ten thousand `P` mid-campaign); shells and SCATTERGUN's pellets (they meet only the first
+  gates) carry their power in `U` like a tower's. MORTAR lands on the nearest crowd in the aim column (a second shell on
+  the deepest).
+- **TESLA COIL** zapped 5 m round a socket by the core, where enemies arrive only to bite: it stands in a mid socket
+  with 9 m (11 m at rank III). **FLAK TOWER** bursts the nearest ground crowd at a quarter power when the sky is clear.
+  **EMBER** sets the mountain's face burning too; **TIME WARP**'s slowed enemies take half again.
+- **The rest of the table** was evened out by the worth test (below): TUNGSTEN, KINDLE, RAILGUN, LIGHTHOUSE, WIDEN,
+  MOMENTUM, RALLY and FANFIRE's side streams came down; QUICKFIRE, EMBER, MINEFIELD, SPIKE BARRICADE, ACID, GLAIVE,
+  METEOR, AIRSTRIKE, GOLEM, KNIGHTS, DRONES, PLASMA, STATIC, PRISM and TIME WARP went up (`docs/CONTENT.md` has the
+  numbers). Then every level was baked again.
 - The APK was checked on an emulator (`Glowtide2_API35`, Android 15, SwiftShader GLES 3.0, arm64 translation): it
-  starts, compiles every shader and plays (no phone was free: the S25 had the owner's Claude app in front).
+  starts, compiles every shader and plays (no phone was free: the S25 had the owner's Claude app in front). The
+  release variant was checked the same way after the upgrade pass: HOME, then level 1 playing, no crash.
 
 ## Choices made for the owner (deviations from the plan)
 
@@ -75,6 +91,9 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   THE THUNDERHEAD is a storm cloud floating over the lane's end.)
 - The music: the band builds with your flood (bass, then drums). Too busy, too quiet?
 - Difficulty: the bake sized every level with bots; name any level that felt unfair or dull.
+- Upgrades: the worth test now passes 42 of 50 by at least one of its two yardsticks. Lowest: WARD (a heal) and
+  FANFIRE (pays on wide gates); highest: TUNGSTEN, COMET, RAILGUN, LIGHTHOUSE, LIGHT KNIGHTS, RALLY. Name any that
+  feels useless or a must-pick.
 - Devices: not yet checked on a phone in this session (the S25 was in use, the 12R units are reserved). The release
   build is debug-signed per run until a release key exists (`scripts\release-key.ps1`, the owner's to run: it asks for a
   password).
@@ -82,16 +101,35 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
 
 ## The bake
 
-- Full run (2026-11-28, 4 cores, 66 minutes): 597 of 600 levels accepted on every line the bake checks (greedy wins
-  with the world's margin, the novice wins its share of seeds, greedy's time); the three Titans it could not accept
-  (60, 480, 540) were re-baked with the deeper search (`--list`).
+- Full run after the upgrade pass (2026-11-28, 4 cores, 70 minutes): all 600 levels accepted on every line the bake
+  checks (greedy wins with the world's margin, the novice wins its share of seeds, greedy's time). (The first full
+  run, before the upgrade pass, accepted 597 and needed the deeper search for three Titans.)
 - Kinds: 480 sieges, 50 fortresses, 10 Titans, 20 holdouts, 20 gauntlets, 20 festivals. Greedy's time over the
-  levels it timed: mean 0.88 T; 300 of 538 inside 0.82-1.0 T.
-- The Titans were then tuned on their own (`--sim titantune`; greedy must win three seeds): 60 0.76 T, 120 0.55,
-  180 0.68, 240 0.80, 300 0.59, 360 0.65, 420 0.91, 540 0.74 with the novice winning; **480 (0.16 T) and 600, the
-  finale (0.06 T), stay short fights the novice bot does not win**: the bots cannot read those Titans' late moves
-  (shield rings, maws). For the owner to play and judge.
-- ENDLESS (`--sim endless --bot drafter`, ten seeds): every run passes stage 20, three of ten pass 40, runs end at
-  stages 29-42 (GD 13: 20 in 80%, 40 in 30%). Compounding is 60% a stage past stage 15 (GD said 16% past 20: a
+  levels it timed: mean 0.88 T; 311 of 538 inside 0.82-1.0 T. The novice wins every seed on 472 levels.
+- The Titans were then tuned on their own (`--sim titantune`; greedy must win three seeds): 60 0.75 T, 120 0.55,
+  180 0.75, 240 0.80, 300 0.59, 360 0.65, 420 0.91, 540 0.67 with the novice winning; **480 stays a short fight
+  (about 25 s, 0.16 T)**: both bots win all 8 seeds of `--sim run`, but at three times the mountain neither wins any
+  (its late moves overwhelm them). For the owner to play and judge.
+- **The finale (600)**: THE GLOOMHEART's beat turned 5% of the shots at its face into glooms, so a big flood bred an
+  army that walked down and ate the stream; the bots won only by breaking it inside about 12 s, and the tuner had
+  shrunk it to a ten-second fight. A beat now converts at most 12 shots, and the finale's mountain is 35 times bigger
+  (set by hand, `h` 0.007, after `--sim run --level 600 --u 0.01 --h ...` at sizes from 0.0002 to 0.014): greedy
+  wins 9 of 10 seeds in 65-127 s (median 0.62 T), the novice 8 of 10. The 24 other world-10 levels whose mountain
+  beats were baked again.
+- ENDLESS (`--sim endless --bot drafter`, ten seeds, after the upgrade pass and new stage scales): every run passes
+  stage 20, four of ten pass 40, runs end at stages 29-51 (GD 13: 20 in 80%, 40 in 30%). Compounding is 60% a stage past stage 15 (GD said 16% past 20: a
   drafted rank-V build outgrew it).
-- The worth test (each upgrade against SENTRY TURRET) was not run in this session.
+## The worth test (GD 12.6, `glowtide2_headless --sim worth`, about 10 minutes)
+
+- How it runs: the podless bot with geodes and rings shut plays twenty sieges spread from the upgrade's world to level
+  600, five seeds each, once bare and once given the upgrade at rank I at 15% of `T` (WARD, a heal, when the core falls
+  to 6 pips). A won run counts its time; a lost or stalled one counts as 3 `T` plus the share of the mountain it left
+  standing. Gain = the drop in that time, plus 0.03 a pip kept, clipped to ±1 a level (one flipped level weighs one).
+- The yardstick: SENTRY TURRET's gain on the same levels (GD), and, since that number rests on the one or two levels
+  SENTRY flips (it ranges 0.04-0.27 between sets), also SENTRY's gain over all 144 levels of every set (0.136).
+- Result (2026-11-28, after two bug passes and three tuning rounds): 27 of 50 pass by the set rule, 30 by the
+  all-levels rule, 42 by at least one. Under 0.7 on both: **WARD** (the test cannot value a heal; it stays the panic
+  button) and **FANFIRE** (0.49 / 0.66: its side streams leave the line, so it pays on wide-gate levels only). Over 2.0
+  on both, between 2.1 and 2.6: TUNGSTEN, COMET, RAILGUN, LIGHTHOUSE, LIGHT KNIGHTS, RALLY (they were up to 13 before).
+  The table is `captures/levels/worth.txt`, a line a level in `worth_detail.txt`.
+- The niche half of the test (each upgrade on levels of the enemies CT names for it) is not built.

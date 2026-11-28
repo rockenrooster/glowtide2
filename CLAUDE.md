@@ -16,9 +16,10 @@ webapp". **Opus does all**: code, art and sound, no subagents, no Fable.
 | Review sheet of screenshots side by side | `python -I -B tools\montage.py out.png a.png b.png [--height 900]` |
 | Flow test (73 checks: play, win, lose, pause, settings, QUALITY, LEVELS, ARMORY, ENDLESS and the draft, the save) | `scripts\run-desktop.ps1 -Config dev -NoBuild -AppArgs '--flow-test'` (exit 6 on a failure) |
 | Unit tests and determinism | `build\desktop-dev\glowtide2_tests.exe`; `glowtide2_headless --sim determinism` |
-| A level described, played by a bot, traced | `glowtide2_headless --sim describe\|run\|trace --level N [--bot greedy\|novice\|podless\|drafter] [--seeds K]` |
+| A level described, played by a bot, traced (`--upgrade U`: the worth test's run, geodes shut and U given at 15% of T; `-1` nothing) | `glowtide2_headless --sim describe\|run\|trace --level N [--bot greedy\|novice\|podless\|drafter] [--seeds K] [--upgrade U]` |
 | The bake of all 600 levels (writes the table; about an hour on 4 cores) | `glowtide2_headless --sim bake --from 1 --to 600 --jobs 4 --out src\sim\levels_baked.inc --report captures\levels\bake_report.md` |
-| The worth test (each upgrade against SENTRY TURRET) and ENDLESS runs | `glowtide2_headless --sim worth`, `--sim endless` |
+| The worth test (each upgrade against SENTRY TURRET; about 10 minutes; `captures\levels\worth.txt`) and ENDLESS runs | `glowtide2_headless --sim worth --jobs 4 > captures\levels\worth.txt 2> captures\levels\worth_detail.txt`, `--sim endless` |
+| After a bake: the Titans, then ENDLESS's stage scales (both read the table compiled into the tool: rebuild it first) | `--sim titantune --list 60,120,...,600 --out src\sim\levels_baked.inc`; `--sim stagescales > src\sim\stage_scales.inc` |
 | The APK (`dev` debuggable; `release` for GitHub) | `scripts\build-android.ps1 -Config dev\|release` |
 | Install and launch on a device (shared phones: see below) | `scripts\deploy-android.ps1 -Serial moto\|tablet\|<serial> -NoBuild` |
 | The browser build -> `build\web\site\` (Emscripten from `D:\Stuff\DevFolder\emsdk`, read only) | `scripts\build-web.ps1` |

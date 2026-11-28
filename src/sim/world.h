@@ -286,6 +286,8 @@ public:
     // An upgrade's row index (its rank, I..III; the rows hold three) and the strength ranks IV and V add in ENDLESS.
     int ri(int upgrade) const { return clampv(rank(upgrade) - 1, 0, 2); }
     float over(int upgrade) const { return 1.0f + 0.4f * float(maxv(0, rank(upgrade) - 3)); }
+    // MOMENTUM: shot i's power grows with the metres it has flown past the first ten
+    float momentumK(int i) const;
     float gateFactorShown(int g) const;  // the factor on its label now (with KINDLE, GOLDEN TOUCH, sabotage)
     int gateKindNow(int g) const;
     float gateHwNow(int g) const;
@@ -358,6 +360,9 @@ public:
     float singX = 0, singZ = 0;
     i32 singUntil = 0;
     float rallyUntil = 0;
+    i64 faceBurn = 0;                // EMBER: the fire left on the mountain's face, burning out over a few seconds
+    u32 staticHits = 0;              // STATIC: every Nth hit of the stream sparks
+    bool goldArmed = false;          // GOLDEN TOUCH: the next gate the stream passes turns gold
     float fireSlowUntil = 0;         // a frost spitter's glob hit the lantern
     i64 enemyArmorBonus = 0;         // totems (x P already)
     float enemySpeedBonus = 1;       // totems

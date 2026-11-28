@@ -42,12 +42,15 @@ void World::upgradesInit() {
     warpUntil = 0;
     singUntil = 0;
     rallyUntil = 0;
+    staticHits = 0;
+    faceBurn = 0;
+    goldArmed = false;
     fireSlowUntil = 0;
 }
 
 void World::placeTower(int kind) {
     // Sockets: four low ones first (two a side), then the two mid ones (world 5 on); the prism spire takes a mid one.
-    const bool mid = kind == kUPrism;
+    const bool mid = kind == kUPrism || kind == kUTesla;  // the coil meets the crowd mid-lane, not at the core
     const int first = mid ? 4 : 0, last = mid ? 6 : (def.world >= 4 ? 6 : 4);
     for (int k = first; k < last; ++k) {
         Tower& T = towers[k];
@@ -188,13 +191,15 @@ void World::barrelsFire(float dt) {
         barrelCredit[b] += U.rate[ri] * boost * dt;
         if (barrelCredit[b] < 1.0f) continue;
         barrelCredit[b] -= 1.0f;
-        const i64 p = mulF(maxv<i64>(1, def.P) * radiant, U.power[ri] * over(u));
+        // a lobbed shell never meets a gate, a pellet only the first few: their power is in U, like a tower's
+        const bool inU = (U.flags & kSfLob) || u == kUScatter;
+        const i64 p = inU ? mulF(maxv<i64>(1, def.U), U.power[ri] * over(u)) : mulF(maxv<i64>(1, def.P) * radiant, U.power[ri] * over(u));
         addEvent(kEvBarrelFire, x0, kMuzzleZ, u);
         switch (u) {
             case kUScatter: {
                 const int n = int(U.extra[ri]);
                 for (int k = 0; k < n; ++k) {
-                    const float a = (float(k) / float(maxv(1, n - 1)) - 0.5f) * (25.0f * kPi / 180.0f);
+                    const float a = (float(k) / float(maxv(1, n - 1)) - 0.5f) * (14.0f * kPi / 180.0f);
                     const int i = emitShot(x0, kMuzzleZ, p, u, U.flags, U.speed * dcos(a));
                     if (i >= 0 && s.born[i] == tickCount) s.tx[i] = U.speed * dsin(a);
                 }
@@ -208,12 +213,12 @@ void World::barrelsFire(float dt) {
                     const int i = emitShot(x0 + (n > 1 ? (k ? 0.3f : -0.3f) : 0.0f), kMuzzleZ, p, u, U.flags, U.speed);
                     if (i < 0 || s.born[i] != tickCount) continue;
                     if (u == kURocket) s.tx[i] = x0;
-                    if (u == kUMortar) {  // the deepest crowd in the aim column, else the face
+                    if (u == kUMortar) {  // the nearest crowd in the aim column (the second shell: the deepest), else the face
                         float tz = m.faceZ - 0.5f, tx = x0;
-                        float best = -1;
+                        float best = k ? -1.0f : 1e9f;
                         for (int j = 0; j < e.n; ++j) {
-                            if (e.hp[j] <= 0 || std::fabs(e.x[j] - x0) > 2.2f) continue;
-                            if (e.z[j] > best) best = e.z[j], tz = e.z[j], tx = e.x[j];
+                            if (e.hp[j] <= 0 || std::fabs(e.x[j] - x0) > 2.2f || e.z[j] < 2.0f) continue;
+                            if (k ? e.z[j] > best : e.z[j] < best) best = e.z[j], tz = e.z[j], tx = e.x[j];
                         }
                         s.tx[i] = tx + (k ? 0.6f : 0.0f);
                         s.tz[i] = tz;
@@ -232,7 +237,7 @@ void World::barrelsFire(float dt) {
             }
             case kUPlasma: {
                 const int i = emitShot(x0, kMuzzleZ, p, u, U.flags, U.speed);
-                if (i >= 0 && s.born[i] == tickCount) s.tz[i] = 6.0f;
+                if (i >= 0 && s.born[i] == tickCount) s.tz[i] = 8.0f;
                 break;
             }
             case kURailgun: {
@@ -348,7 +353,7 @@ void World::towersTick(float dt) {
             case kUTesla:
                 if (T.cool <= 0) {
                     T.cool += 1.0f / D.rate[ri];
-                    const float range = ri >= 2 ? 7.0f : D.radius;
+                    const float range = ri >= 2 ? D.radius + 2.0f : D.radius;
                     int hit = 0;
                     for (int j = 0; j < e.n && hit < int(D.extra[ri]); ++j) {
                         if (e.hp[j] <= 0) continue;
@@ -386,19 +391,25 @@ void World::towersTick(float dt) {
                         addEvent(kEvTowerFire, T.x, T.z, k, 1, 0, S.x, S.z);
                     }
                     if (!shot) {
+                        // flyers first; with the sky clear, the nearest ground crowd at half power
                         int best = -1;
-                        float bd = range * range;
-                        for (int j = 0; j < e.n; ++j) {
-                            if (e.hp[j] <= 0 || !(kEnemies[e.kind[j]].traits & kTAir)) continue;
-                            const float dx = e.x[j] - T.x, dz = e.z[j] - T.z, d2 = dx * dx + dz * dz;
-                            if (d2 < bd) bd = d2, best = j;
+                        bool air = true;
+                        for (int pass = 0; pass < 2 && best < 0; ++pass) {
+                            air = pass == 0;
+                            float bd = range * range;
+                            for (int j = 0; j < e.n; ++j) {
+                                if (e.hp[j] <= 0 || e.state[j] == kEsBurrowed || ((kEnemies[e.kind[j]].traits & kTAir) != 0) != air) continue;
+                                const float dx = e.x[j] - T.x, dz = e.z[j] - T.z, d2 = dx * dx + dz * dz;
+                                if (d2 < bd) bd = d2, best = j;
+                            }
                         }
                         if (best >= 0) {
                             const float bx = e.x[best], bz = e.z[best];
+                            const i64 dmg = mulF(U1, D.power[ri] * (air ? 1.0f : 0.25f));
                             for (int j = 0; j < e.n; ++j) {
-                                if (e.hp[j] <= 0 || !(kEnemies[e.kind[j]].traits & kTAir)) continue;
+                                if (e.hp[j] <= 0 || e.state[j] == kEsBurrowed || ((kEnemies[e.kind[j]].traits & kTAir) != 0) != air) continue;
                                 const float dx = e.x[j] - bx, dz = e.z[j] - bz;
-                                if (dx * dx + dz * dz < D.radius * D.radius) damageEnemy(j, mulF(U1, D.power[ri]), kUFlak, true);
+                                if (dx * dx + dz * dz < D.radius * D.radius) damageEnemy(j, dmg, kUFlak, true);
                             }
                             addEvent(kEvTowerFire, T.x, T.z, k, 2, 0, bx, bz);
                         }
@@ -725,6 +736,7 @@ void World::powersTick(float dt) {
         upgradeT[u] = kUpgrades[u].rate[minv(2, r - 1)] / over(u);
         return true;
     };
+    if (due(kUGolden)) goldArmed = true;
     if (due(kUMeteor)) {
         float x = 0, z = 0;
         if (densestEnemy(0, &x, &z) >= 0) {
@@ -748,7 +760,7 @@ void World::powersTick(float dt) {
         const UpgradeDef& D = kUpgrades[kUAirstrike];
         for (int j = 0; j < e.n; ++j)
             if (e.hp[j] > 0 && std::fabs(e.x[j] - x) < D.radius + enemyRadius(j) && e.state[j] != kEsBurrowed)
-                damageEnemy(j, mulF(U1, D.power[0]), kUAirstrike, true);
+                damageEnemy(j, mulF(U1, D.power[ri(kUAirstrike)]), kUAirstrike, true);
         addEvent(kEvPower, x, m.faceZ, kUAirstrike, 0, 0);
         addEvent(kEvBeam, x, m.faceZ, kUAirstrike, 0, 0, x, 0);
     }

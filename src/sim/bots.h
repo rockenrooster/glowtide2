@@ -37,6 +37,7 @@ struct RunResult {
     i64 peakTide = 0;
     int peakShots = 0, peakEnemies = 0;
     int opened = 0;
+    float left = 1;  // the share of the mountain's health still standing at the end
     i64 damageBy[kUCount] = {};
 };
 
@@ -48,6 +49,7 @@ struct RunOptions {
     const u8* give = nullptr;   // upgrades granted at giveAt (the worth test)
     int giveCount = 0;
     float giveAt = 0;
+    int giveCore = 0;           // ... or as soon as the core falls to this (a blessing is taken when it is needed)
     bool noUpgrades = false;    // geodes and rings never open (podless's view of the world)
 };
 

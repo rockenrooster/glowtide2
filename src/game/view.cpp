@@ -316,7 +316,7 @@ void View::onTick(const World& w) {
                 break;
             case kEvGateReveal:
             case kEvGateChange:
-                burst({e.x, 1.2f, e.z}, 16, e.type == kEvGateReveal ? V3{1.4f, 0.8f, 2.2f} : V3{1.8f, 0.4f, 0.6f}, 4.0f, 0.2f, 0, 0.6f);
+                burst({e.x, 1.2f, e.z}, 16, e.type == kEvGateReveal ? V3{1.4f, 0.8f, 2.2f} : e.b == 6 ? V3{2.2f, 1.6f, 0.4f} : V3{1.8f, 0.4f, 0.6f}, 4.0f, 0.2f, 0, 0.6f);
                 if (e.a >= 0 && e.a < kMaxGates) gateFlash_[e.a] = 1;
                 break;
             case kEvReservoir:
@@ -944,6 +944,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
             static const V3 kHeat[5] = {{1.0f, 1.0f, 1.0f}, {1.15f, 1.1f, 1.0f}, {1.25f, 1.25f, 1.35f}, {1.15f, 1.3f, 1.8f}, {0.9f, 1.35f, 2.4f}};
             col = col * kHeat[tier];
         }
+        if (w.rank(kUMomentum)) size *= std::sqrt(w.momentumK(i));  // MOMENTUM: it grows as it flies
         if (w.s.state[i] & kSsStar) col = {2.6f, 2.0f, 0.8f}, shape = 3, size *= 1.4f;
         if (w.s.state[i] & kSsComet) col = {2.6f, 2.4f, 1.6f}, size = 0.9f;
         if (w.s.state[i] & kSsBurn) col = col * V3{1.2f, 0.85f, 0.6f};

@@ -183,7 +183,7 @@ RunResult runLevel(const LevelDef& d, const RunOptions& o, World* scratch) {
     const int maxTicks = int(maxS * 60.0f);
     bool given = o.giveCount == 0;
     while (w.result == Result::None && w.tickCount < maxTicks) {
-        if (!given && w.time() >= o.giveAt) {
+        if (!given && (w.time() >= o.giveAt || (o.giveCore > 0 && w.core <= o.giveCore))) {
             for (int k = 0; k < o.giveCount; ++k) w.grant(o.give[k]);
             given = true;
         }
@@ -203,6 +203,7 @@ RunResult runLevel(const LevelDef& d, const RunOptions& o, World* scratch) {
     r.peakShots = w.peakShots;
     r.peakEnemies = w.peakEnemies;
     r.opened = w.upgradesOpened;
+    r.left = float(double(maxv<i64>(0, w.m.hp) + maxv<i64>(0, w.m.hp2)) / double(maxv<i64>(1, w.m.hpMax + w.m.hp2Max)));
     for (int u = 0; u < kUCount; ++u) r.damageBy[u] = w.damageBy[u];
     return r;
 }

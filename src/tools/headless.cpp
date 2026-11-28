@@ -279,61 +279,110 @@ int cmdBake(const Opt& o) {
 }
 
 // ---- the worth test (GD 12.6) -------------------------------------------------------------------------------------
-float gainOf(int u, int level, World& w) {
+// A run's worth as a time: the time it won in; a lost or stalled run counts as the cap plus the share of the mountain
+// it left standing (a lost level still tells the kit that broke more of the mountain).
+float worthTime(const RunResult& r, float T) { return r.won ? r.seconds : 3.0f * T * (1.0f + r.left); }
+
+// podless with geodes and rings shut, given upgrade u (0: nothing) at rank I at 15% of T (WARD, the panic button, when
+// the core falls to 6 pips)
+RunResult worthRun(int level, int u, int seed, World& w) {
     const LevelDef d = makeLevel(level);
-    RunOptions base;
-    base.policy = kBotPodless;
-    base.noUpgrades = true;
-    base.maxSeconds = 3.0f * d.targetT;
-    const RunResult b = runLevel(d, base, &w);
-    RunOptions with = base;
+    RunOptions o;
+    o.policy = kBotPodless;
+    o.noUpgrades = true;
+    o.noise = u64(seed);
+    o.maxSeconds = 3.0f * d.targetT;
     const u8 give[1] = {u8(u)};
-    with.give = give;
-    with.giveCount = 1;
-    with.giveAt = 0.15f * d.targetT;
-    const RunResult g = runLevel(d, with, &w);
-    const float tb = b.won ? b.seconds : 3.0f * d.targetT * 1.3f;
-    const float tg = g.won ? g.seconds : 3.0f * d.targetT * 1.3f;
-    return (tb - tg) / tb + 0.03f * float(g.core - b.core);
+    if (u > 0) {
+        o.give = give, o.giveCount = 1, o.giveAt = 0.15f * d.targetT;
+        if (u == kUWard) o.giveAt = 1e9f, o.giveCore = 6;
+    }
+    return runLevel(d, o, &w);
+}
+
+float gainOf(const RunResult& bare, const RunResult& with, float T) {
+    const float tb = worthTime(bare, T), tg = worthTime(with, T);
+    return clampv((tb - tg) / tb + 0.03f * float(with.core - bare.core), -1.0f, 1.0f);  // one flipped level weighs one
 }
 
 int cmdWorth(const Opt& o) {
     const int first = o.upgrade ? o.upgrade : 1, last = o.upgrade ? o.upgrade : kUCount - 1;
-    std::vector<float> mean(size_t(kUCount), 0.0f);
-    std::atomic<int> next{first};
-    std::mutex mu;
-    // the reference set: Siege levels from the upgrade's world on, spread over the campaign
+    // the reference set: twenty sieges spread from the upgrade's world to the campaign's end
     auto refLevels = [](int u, int* out) {
+        const int a = (kUpgrades[u].world - 1) * kLevelsPerWorld + 8;
         int n = 0;
-        const int w0 = kUpgrades[u].world - 1;
-        for (int lv = w0 * kLevelsPerWorld + 40; lv <= kCampaignLevels && n < 12; lv += 47)
-            if (levelKindOfLocal(localOfLevel(lv)) == kSiege) out[n++] = lv;
+        for (int k = 0; k < 20; ++k) {
+            int lv = a + (kCampaignLevels - a) * k / 19;
+            while (lv < kCampaignLevels && levelKindOfLocal(localOfLevel(lv)) != kSiege) ++lv;
+            if (levelKindOfLocal(localOfLevel(lv)) == kSiege && (n == 0 || out[n - 1] != lv)) out[n++] = lv;
+        }
         return n;
     };
-    auto worker = [&]() {
-        World w;
-        for (;;) {
-            const int u = next++;
-            if (u > last) return;
-            int lv[16];
-            const int n = refLevels(u, lv);
-            float sum = 0, sumS = 0;
-            for (int k = 0; k < n; ++k) {
-                sum += gainOf(u, lv[k], w);
-                sumS += gainOf(kUSentry, lv[k], w);
-            }
-            std::lock_guard<std::mutex> lock(mu);
-            mean[size_t(u)] = n ? sum / float(n) : 0;
-            const float ratio = sumS != 0 ? sum / sumS : 0;
-            std::printf("[worth] %2d %-16s gain %.3f sentry %.3f ratio %.2f %s\n", u, kUpgrades[u].name, n ? sum / float(n) : 0,
-                        n ? sumS / float(n) : 0, ratio, ratio >= 0.7f && ratio <= 2.0f ? "PASS" : "FAIL");
-            std::fflush(stdout);
-        }
+    auto parallelFor = [&](int n, auto fn) {
+        std::atomic<int> next{0};
+        std::vector<std::thread> th;
+        for (int j = 0; j < maxv(1, o.jobs); ++j)
+            th.emplace_back([&]() {
+                World w;
+                for (int k; (k = next++) < n;) fn(k, w);
+            });
+        for (auto& t : th) t.join();
     };
-    std::vector<std::thread> th;
-    for (int j = 0; j < maxv(1, o.jobs); ++j) th.emplace_back(worker);
-    for (auto& t : th) t.join();
-    return 0;
+    // every (upgrade, level) pair; the bare run and SENTRY's once a level
+    std::vector<int> taskU, taskL, levels;
+    for (int u = first; u <= last; ++u) {
+        int lv[20];
+        const int n = refLevels(u, lv);
+        for (int k = 0; k < n; ++k) taskU.push_back(u), taskL.push_back(lv[k]), levels.push_back(lv[k]);
+    }
+    std::sort(levels.begin(), levels.end());
+    levels.erase(std::unique(levels.begin(), levels.end()), levels.end());
+    const int K = o.seeds > 1 ? o.seeds : 5;  // seeds a level, paired (the bot's lines are chaotic)
+    std::vector<RunResult> bare(size_t(kCampaignLevels + 1) * size_t(K)), sentry(bare.size()), with(taskU.size() * size_t(K));
+    const double t0 = nowSeconds();
+    parallelFor(int(levels.size()) * 2 * K, [&](int k, World& w) {
+        const int lv = levels[size_t(k / (2 * K))], sd = k % K;
+        (k / K & 1 ? sentry : bare)[size_t(lv * K + sd)] = worthRun(lv, k / K & 1 ? int(kUSentry) : 0, sd, w);
+    });
+    parallelFor(int(taskU.size()) * K, [&](int k, World& w) {
+        with[size_t(k)] = worthRun(taskL[size_t(k / K)], taskU[size_t(k / K)], k % K, w);
+    });
+    // SENTRY's gain over every reference level (a set's own SENTRY number rests on the one or two levels it flips)
+    float global = 0;
+    for (const int lv : levels) {
+        const float T = makeLevel(lv).targetT;
+        for (int sd = 0; sd < K; ++sd) global += gainOf(bare[size_t(lv * K + sd)], sentry[size_t(lv * K + sd)], T);
+    }
+    global /= float(maxv<size_t>(1, levels.size() * size_t(K)));
+    std::printf("[worth] SENTRY over all %d levels: %.3f\n", int(levels.size()), global);
+    int pass = 0, tested = 0;
+    for (int u = first; u <= last; ++u) {
+        float sum = 0, sumS = 0;
+        int n = 0;
+        for (size_t k = 0; k < taskU.size(); ++k) {
+            if (taskU[k] != u) continue;
+            const int lv = taskL[k];
+            const float T = makeLevel(lv).targetT;
+            float g = 0, gs = 0;
+            int wb = 0, wg = 0;
+            for (int sd = 0; sd < K; ++sd) {
+                const RunResult& b = bare[size_t(lv * K + sd)];
+                g += gainOf(b, with[k * size_t(K) + size_t(sd)], T) / float(K);
+                gs += gainOf(b, sentry[size_t(lv * K + sd)], T) / float(K);
+                wb += b.won ? 1 : 0, wg += with[k * size_t(K) + size_t(sd)].won ? 1 : 0;
+            }
+            sum += g, sumS += gs, ++n;
+            std::fprintf(stderr, "  %-16s %3d  bare won %d/%d %.2f left | with won %d/%d %.2f left | gain %6.3f sentry %6.3f\n",
+                         kUpgrades[u].name, lv, wb, K, bare[size_t(lv * K)].left, wg, K, with[k * size_t(K)].left, g, gs);
+        }
+        const float ratio = sumS > 0 ? sum / sumS : 0;
+        const bool ok = ratio >= 0.7f && ratio <= 2.0f;
+        pass += ok ? 1 : 0, ++tested;
+        std::printf("[worth] %2d %-16s gain %6.3f sentry %6.3f ratio %5.2f %s  (to all levels' SENTRY: %.2f)\n", u, kUpgrades[u].name,
+                    n ? sum / float(n) : 0, n ? sumS / float(n) : 0, ratio, ok ? "PASS" : "FAIL", global > 0 && n ? sum / float(n) / global : 0.0f);
+    }
+    std::printf("[worth] %d of %d pass (%.0f s)\n", pass, tested, nowSeconds() - t0);
+    return pass == tested ? 0 : 1;
 }
 
 // The Titans, tuned on their own (the bake judges greedy on one seed; a Titan is long and chaotic): for two enemy
@@ -523,16 +572,34 @@ int main(int argc, char** argv) {
         w.enemyScale = o.scale;
         Bot bot;
         bot.reset(o.bot, d.seed);
+        int erased = 0, converted = 0, hits[8] = {};
+        bool given = o.upgrade <= 0;  // --upgrade U: the worth test's run (geodes shut, U at 15% of T; -1: nothing)
         while (w.result == Result::None && w.tickCount < int(3.5f * d.targetT * 60.0f)) {
+            if (o.upgrade) {
+                for (int g = 0; g < w.def.geodeCount; ++g) w.geodeHp[g] = INT64_MAX / 8;
+                for (int r = 0; r < w.def.ringCount; ++r) w.ringCharge[r] = -(INT64_MAX / 8);
+                if (!given && w.time() >= 0.15f * d.targetT) w.grant(o.upgrade), given = true;
+            }
             const Input in = bot.act(w);
             w.tick(in);
+            for (int k = 0; k < w.eventCount; ++k) {
+                const Event& ev = w.events[k];
+                if (ev.type == kEvShotErased) erased += ev.a;
+                if (ev.type == kEvConvert) converted += ev.a;
+                if (ev.type == kEvHit && ev.b >= 0 && ev.b < 8) ++hits[ev.b];
+            }
             if (w.tickCount % 60 == 0) {
-                int low = 0;
+                int low = 0, pools = 0;
                 for (int i = 0; i < w.e.n; ++i) low += w.e.z[i] < 10.0f ? 1 : 0;
-                std::printf("t %5.1f aim %5.2f tide %8lld shots %4d enemies %4d (low %3d) lowest %5.1f core %2d hp %lld/%lld deliv %lld canc %lld\n",
+                for (const Pool& P : w.pools) pools += P.alive ? 1 : 0;
+                std::printf("t %5.1f aim %5.2f tide %8lld shots %4d enemies %4d (low %3d) lowest %5.1f core %2d hp %lld/%lld deliv %lld canc %lld"
+                            " | erased %d conv %d pools %d moves %d hits %d/%d/%d/%d/%d/%d\n",
                             w.time(), in.aimX, (long long)w.tide, w.s.n, w.e.n, low, w.lowestEnemyZ, w.core, (long long)w.m.hp,
-                            (long long)w.m.hpMax, (long long)w.delivered, (long long)w.cancelled);
+                            (long long)w.m.hpMax, (long long)w.delivered, (long long)w.cancelled, erased, converted, pools, w.m.moveCount,
+                            hits[0], hits[1], hits[2], hits[3], hits[4], hits[5]);
                 w.lowestEnemyZ = 1e9f;
+                erased = converted = 0;
+                for (int& h : hits) h = 0;
             }
         }
         std::printf("result %s at %.1f s\n", w.result == Result::Win ? "WIN" : "LOSE", w.time());

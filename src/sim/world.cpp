@@ -574,7 +574,7 @@ void World::fire() {
         for (int f = 0; f < fan; ++f) {
             const int j = f == 0 ? 0 : ((f & 1) ? (f + 1) / 2 : -(f / 2));
             const float a = float(j) * spread;
-            const int i = emitShot(lx + rng_.range(-0.07f, 0.07f), kMuzzleZ, p, 0, 0, tune.wispSpeed * dcos(a));
+            const int i = emitShot(lx + rng_.range(-0.07f, 0.07f), kMuzzleZ, j == 0 ? p : maxv<i64>(1, p * 2 / 3), 0, 0, tune.wispSpeed * dcos(a));
             if (i >= 0 && j != 0 && s.born[i] == tickCount) s.tx[i] = tune.wispSpeed * dsin(a);  // a fan stream keeps its slant
         }
     }
@@ -674,12 +674,16 @@ void World::moveShots(float dt) {
         }
         const bool bounce = (f & kSfBounce) || rank(kURicochet);
         if (bounce && (x < -kHW + r || x > kHW - r)) {
-            if (s.aux[i] > 0 || rank(kURicochet)) {
-                if (f & kSfBounce) s.aux[i] = u8(s.aux[i] > 0 ? s.aux[i] - 1 : 0);
-                const float v = s.vx[i] + s.tx[i];
+            const float v = s.vx[i] + s.tx[i];
+            if (f & kSfBounce) {  // a saw keeps bouncing while it has bounces left (always with RICOCHET)
+                if (s.aux[i] > 0 || rank(kURicochet)) {
+                    s.aux[i] = u8(s.aux[i] > 0 ? s.aux[i] - 1 : 0);
+                    s.vx[i] = std::fabs(v) < 1.0f ? (x < 0 ? 2.5f : -2.5f) : -v;
+                    s.tx[i] = 0;
+                }
+            } else if ((x < 0) == (v < 0)) {  // RICOCHET: a shot flying into the edge comes off it; one sliding along stays
                 s.vx[i] = -v;
                 s.tx[i] = 0;
-                if (std::fabs(s.vx[i]) < 1.0f) s.vx[i] = x < 0 ? 2.5f : -2.5f;
             }
         }
         s.x[i] = clampv(x, -kHW + r, kHW - r);
@@ -719,6 +723,11 @@ void World::gates() {
                 gateRevealed[g] = 1;
                 gateKind[g] = G.hiddenKind;
                 addEvent(kEvGateReveal, gateX[g], G.z, g);
+            }
+            if (goldArmed && s.kind[i] == 0) {  // GOLDEN TOUCH (CT U34)
+                goldArmed = false;
+                gateGoldUntil[g] = tickCount + int(kUpgrades[kUGolden].extra[ri(kUGolden)] * over(kUGolden) * 60.0f);
+                addEvent(kEvGateChange, gateX[g], G.z, g, 6);
             }
             const int kind = gateKindNow(g);
             const bool gold = tickCount < gateGoldUntil[g];
@@ -1016,12 +1025,14 @@ void World::shotsHitEnemies() {
             }
         if (best < 0) continue;
         const bool phasing = s.aux[i] > 0 && s.kind[i] != kUSaw;
-        const i64 before = s.power[i];
+        const i64 own = s.power[i];
+        const float mk = momentumK(i);
+        const i64 before = mk > 1.0f ? scaleP(own, mk) : own;  // MOMENTUM: the shot has grown on its way
         const i64 loss = hitEnemy(best, before, f | ((s.state[i] & kSsStar) ? kSfPierceArmor : 0u), s.kind[i], s.xp[i] - s.vx[i] * 0.1f,
                                   s.zp[i] - s.vz[i] * 0.1f, phasing);
         s.lastEnemy[i] = u16(e.born[best] * 7 + e.seed[best]);
         if (phasing && loss == 0) s.aux[i] = u8(s.aux[i] - 1);
-        s.power[i] = maxv<i64>(0, before - loss);
+        s.power[i] = loss >= before ? 0 : mk > 1.0f ? maxv<i64>(0, own - i64(double(loss) / double(mk))) : own - loss;
         s.hits[i] = u8(minv(255, s.hits[i] + 1));
         // On-hit charms and ammunition (GD 7.3; CT 2).
         if ((s.state[i] & kSsBurn) && e.hp[best] > 0 && !(kEnemies[e.kind[best]].traits & kTNoBurn)) {
@@ -1031,7 +1042,7 @@ void World::shotsHitEnemies() {
         if (f & kSfChain) chain(best, before, int(kUpgrades[kUArc].extra[ri(kUArc)]), kUpgrades[kUArc].radius, kUArc);
         if (rank(kUStatic)) {
             const int every = maxv(1, int(kUpgrades[kUStatic].rate[ri(kUStatic)]));
-            if (s.hits[i] % every == 0) chain(best, scaleP(before, kUpgrades[kUStatic].power[0]), 3, kUpgrades[kUStatic].radius, kUStatic);
+            if (++staticHits % u32(every) == 0) chain(best, scaleP(before, kUpgrades[kUStatic].power[ri(kUStatic)]), 3, kUpgrades[kUStatic].radius, kUStatic);
         }
         if (f & kSfSplash) {
             const float rad = kUpgrades[s.kind[i]].radius;
@@ -1062,6 +1073,12 @@ void World::shotsHitMountain() {
     float sumX = 0;
     int n = 0;
     const float face = m.faceZ;
+    if (faceBurn > 0) {  // EMBER's fire on the face burns out over about three seconds
+        const i64 take = faceBurn / 180 + 1;
+        faceBurn = maxv<i64>(0, faceBurn - take);
+        bool refl = false;
+        if (def.hasMountain()) dmg += mountainTake(m.driftX, take, kSfPierceArmor | kSfBeam, kUEmber, &refl);
+    }
     for (int i = 0; i < s.n; ++i) {
         if (s.power[i] <= 0 || s.z[i] < face - 0.3f || s.vz[i] <= 0) continue;
         if (s.flags[i] & kSfLob) continue;
@@ -1071,14 +1088,16 @@ void World::shotsHitMountain() {
             continue;
         }
         bool reflected = false;
-        const i64 d = mountainTake(s.x[i], s.power[i], s.flags[i], s.kind[i], &reflected);
+        const float mk = momentumK(i);
+        const i64 d = mountainTake(s.x[i], mk > 1.0f ? scaleP(s.power[i], mk) : s.power[i], s.flags[i], s.kind[i], &reflected);
+        if (d > 0 && (s.state[i] & kSsBurn)) faceBurn = minv<i64>(INT64_MAX / 8, faceBurn + scaleP(d, kUpgrades[kUEmber].power[ri(kUEmber)] * over(kUEmber)));
         dmg += d;
         sumX += s.x[i];
         ++n;
-        if (rank(kURicochet) >= 2 && !(s.state[i] & kSsReturning) && s.kind[i] == 0 && !reflected) {
-            s.state[i] |= kSsReturning;  // a ricochet off the face: it falls back and strikes again
+        if (rank(kURicochet) && !(s.state[i] & kSsReturning) && s.kind[i] == 0 && !reflected) {
+            s.state[i] |= kSsReturning;  // a ricochet off the face: it falls back and strikes again (a quarter; half from rank II)
             s.vz[i] = -2.0f;
-            s.power[i] = maxv<i64>(1, s.power[i] / 2);
+            s.power[i] = maxv<i64>(1, s.power[i] / (rank(kURicochet) >= 2 ? 2 : 4));
             continue;
         }
         s.power[i] = 0;
@@ -1107,8 +1126,15 @@ void World::removeDeadShots() {
     s.n = o;
 }
 
+float World::momentumK(int i) const {
+    if (!rank(kUMomentum)) return 1.0f;
+    const UpgradeDef& U = kUpgrades[kUMomentum];
+    return 1.0f + U.power[ri(kUMomentum)] * over(kUMomentum) * maxv(0.0f, s.z[i] - s.z0[i] - U.radius);
+}
+
 // ---- the damage model (GD 7) --------------------------------------------------------------------------------------
 i64 World::hitEnemy(int i, i64 power, u32 sflags, int upg, float fromX, float fromZ, bool phasing) {
+    if (timeWarped()) power = satMul(power, 3) / 2;  // TIME WARP: a slowed enemy takes half again
     const EnemyDef& D = kEnemies[e.kind[i]];
     const u32 tr = D.traits;
     const float dx = e.x[i] - fromX, dz = e.z[i] - fromZ;
