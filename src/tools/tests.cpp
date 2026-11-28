@@ -156,18 +156,18 @@ static void testDamage() {
     d.P = 1;
     w.init(d);
     w.enemyOff = true;
-    // armour 3: a shot of power 3 bounces; power 8 deals 5
+    // armour 3: a shot of power 3 glances off for a quarter (rounded up: 1) and is spent; power 8 deals 5
     const int a = w.spawnEnemy(kEShellback, 0, 20);
     G2_CHECK(a >= 0);
     G2_CHECK(w.e.armor[a] == 3);
     const i64 hp0 = w.e.hp[a];
     i64 loss = w.hitEnemy(a, 3, 0, 0, 0, 10, false);
-    G2_CHECK(loss == 3 && w.e.hp[a] == hp0);
+    G2_CHECK(loss == 3 && w.e.hp[a] == hp0 - 1);
     loss = w.hitEnemy(a, 8, 0, 0, 0, 10, false);
-    G2_CHECK(w.e.hp[a] == hp0 - 5);
+    G2_CHECK(w.e.hp[a] == hp0 - 6);
     // armour-piercing ignores it
     w.hitEnemy(a, 4, kSfPierceArmor, 0, 0, 10, false);
-    G2_CHECK(w.e.hp[a] == hp0 - 9);
+    G2_CHECK(w.e.hp[a] == hp0 - 10);
     // null: one hit whatever the power
     const int n = w.spawnEnemy(kEVoidNull, 1, 20);
     const i64 h = w.e.hp[n];

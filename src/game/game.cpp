@@ -376,8 +376,10 @@ void Game::finishLevel(bool won) {
     mvp_ = 0;
     for (int u = 1; u < kUCount; ++u)
         if (world_.damageBy[u] > world_.damageBy[mvp_]) mvp_ = u;
-    view_.dissolve(world_);
-    world_.s.n = 0;
+    if (!won) {  // the light goes out; at a win the wisps stay, hop and turn round to cheer at dawn (GLOWTIDE's)
+        view_.dissolve(world_);
+        world_.s.n = 0;
+    }
     if (endless_) {
         if (won) stageCleared();
         else runOver();

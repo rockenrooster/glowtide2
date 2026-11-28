@@ -1150,12 +1150,17 @@ i64 World::hitEnemy(int i, i64 power, u32 sflags, int upg, float fromX, float fr
     i64 armor = e.armor[i];
     if ((tr & kTFrontArmor) && !front) armor = 0;
     i64 eff = power;
+    bool glance = false;
     if (armor > 0 && !(sflags & kSfPierceArmor)) {
         if (power <= armor) {
+            // A weak shot glances off for a quarter of its power and is spent: a flood still grinds armour down, heavy and
+            // piercing shots do it fast (GD 12.6's counter test: a level featuring the kind is won without its counters).
+            eff = (power + 3) / 4;
+            glance = true;
             addEvent(kEvHit, e.x[i], e.z[i], e.kind[i], 1);
-            return power;  // it bounces off and is spent
+        } else {
+            eff = power - armor;
         }
-        eff = power - armor;
     }
     // A hydra's heads: the damage goes to the first living head.
     i64* hpp = &e.hp[i];
@@ -1189,7 +1194,8 @@ i64 World::hitEnemy(int i, i64 power, u32 sflags, int upg, float fromX, float fr
     }
     const bool dead = (tr & kTHeads) ? (e.hp[i] <= 0 && e.hp2[i] <= 0 && e.hp3[i] <= 0) : e.hp[i] <= 0;
     if (dead) killEnemy(i, upg);
-    else if (tickCount % 3 == 0) addEvent(kEvHit, e.x[i], e.z[i], e.kind[i], 0);
+    else if (!glance && tickCount % 3 == 0) addEvent(kEvHit, e.x[i], e.z[i], e.kind[i], 0);
+    if (glance) return power;
     if (phasing) return 0;
     // Pierce: tungsten loses half of the damage it deals, saws and glaives a quarter.
     float lossK = 1.0f;
@@ -1202,10 +1208,7 @@ void World::damageEnemy(int i, i64 dmg, int upg, bool pierceArmor) {
     if (i < 0 || e.hp[i] <= 0 || dmg <= 0) return;
     const u32 tr = kEnemies[e.kind[i]].traits;
     if (tr & kTNull) dmg = 1;
-    if (!pierceArmor && e.armor[i] > 0) {
-        dmg -= e.armor[i];
-        if (dmg <= 0) return;
-    }
+    if (!pierceArmor && e.armor[i] > 0) dmg = dmg <= e.armor[i] ? (dmg + 3) / 4 : dmg - e.armor[i];  // a glance, as hitEnemy
     i64* hpp = &e.hp[i];
     if ((tr & kTHeads) && e.hp[i] <= 0) hpp = e.hp2[i] > 0 ? &e.hp2[i] : &e.hp3[i];
     const i64 d = minv(dmg, *hpp);

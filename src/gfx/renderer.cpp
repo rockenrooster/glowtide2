@@ -59,6 +59,7 @@ bool Renderer::init(int w, int h, int tier) {
     for (GLuint p : {pSky_, pLane_, pMesh_, pCreature_, pMountain_, pShot_, pLight_, pFx_, pDecal_, pRibbon_, pGlass_, pText_})
         if (!p) return false;
     uSkySun_ = glGetUniformLocation(pSky_, "uSun");
+    uShotPass_ = glGetUniformLocation(pShot_, "uPass");
     uCrPivot_ = glGetUniformLocation(pCreature_, "uPivot");
     uCrAnim_ = glGetUniformLocation(pCreature_, "uAnim");
     uMoOff_ = glGetUniformLocation(pMountain_, "uChunkOff");
@@ -326,6 +327,14 @@ void Renderer::draw(const FrameDraw& d, GLuint fbo, int w, int h) {
             glDrawElementsInstanced(GL_TRIANGLES, g.indices, GL_UNSIGNED_INT, nullptr, md.count);
             ++drawCalls_;
         }
+        // the shots' solid bodies (GLOWTIDE's wisps), written to depth so a flood of them sorts itself
+        if (shots) {
+            glUseProgram(pShot_);
+            glUniform1i(uShotPass_, 0);
+            glBindVertexArray(vaoShot_);
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, shots);
+            ++drawCalls_;
+        }
         glBindVertexArray(0);
         // decals: shadows darken (alpha), the rest add light
         const int decals = minv(d.decalCount, kMaxDecals);
@@ -361,8 +370,9 @@ void Renderer::draw(const FrameDraw& d, GLuint fbo, int w, int h) {
             glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, glass);
             ++drawCalls_;
         }
-        if (shots) {
+        if (shots) {  // and their light: halos and streaks
             glUseProgram(pShot_);
+            glUniform1i(uShotPass_, 1);
             glBindVertexArray(vaoShot_);
             glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, shots);
             ++drawCalls_;

@@ -932,12 +932,18 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         float size, shape;
         shotLook(w.s.kind[i], flood, col, size, shape);
         const i64 rel = w.s.power[i] / maxv<i64>(1, w.def.P);
-        const float tier = rel < 10 ? 0.0f : rel < 100 ? 1.0f : rel < 1000 ? 2.0f : rel < 10000 ? 3.0f : 4.0f;
-        if (w.s.kind[i] == 0) size *= 1.0f + 0.28f * tier;
+        const int tier = rel < 10 ? 0 : rel < 100 ? 1 : rel < 1000 ? 2 : rel < 10000 ? 3 : 4;
+        if (w.s.kind[i] == 0) {
+            // GLOWTIDE's wisp, grown up: it swells and heats with its power, gold to white-hot to electric blue-white
+            size *= 1.0f + 0.22f * float(tier);
+            static const V3 kHeat[5] = {{1.0f, 1.0f, 1.0f}, {1.15f, 1.1f, 1.0f}, {1.25f, 1.25f, 1.35f}, {1.15f, 1.3f, 1.8f}, {0.9f, 1.35f, 2.4f}};
+            col = col * kHeat[tier];
+        }
         if (w.s.state[i] & kSsStar) col = {2.6f, 2.0f, 0.8f}, shape = 3, size *= 1.4f;
         if (w.s.state[i] & kSsComet) col = {2.6f, 2.4f, 1.6f}, size = 0.9f;
         if (w.s.state[i] & kSsBurn) col = col * V3{1.2f, 0.85f, 0.6f};
-        float y = 0.55f;
+        if (w.s.state[i] & kSsGolden) col = col * V3{1.3f, 1.05f, 0.45f};
+        float y = w.s.kind[i] == 0 ? size * 1.05f : 0.55f;  // a wisp runs on the lane
         // a wisp leaves the lantern's lens in an arc that lands a few metres on
         const float d0 = maxv(z - kMuzzleZ, 0.0f) / 4.5f;
         if (d0 < 1.0f && w.s.kind[i] == 0) y += 0.85f * (1.0f - d0 * d0);
@@ -946,31 +952,37 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
             const float u = clampv((z - w.s.z0[i]) / dz, 0.0f, 1.0f);
             y = 1.2f + 8.0f * u * (1.0f - u);
         }
+        // pop: a clone at a gate pops 0.3 -> 1.15 -> 1 in 180 ms, a fired wisp grows 0.5 -> 1 in 90 ms (GLOWTIDE's)
+        const float age = (float(w.tickCount - w.s.born[i]) + a) / 60.0f;
+        const bool fired = w.s.z0[i] < kMuzzleZ + 0.6f;
+        const float pop = fired ? (age < 0.09f ? 0.5f + 0.5f * age / 0.09f : 1.0f)
+                                : (age < 0.09f ? 0.3f + 0.85f * age / 0.09f : age < 0.18f ? 1.15f - 0.15f * (age - 0.09f) / 0.09f : 1.0f);
         ShotInst& q = shots_[ns++];
         q.pos[0] = x, q.pos[1] = y, q.pos[2] = z, q.pos[3] = size;
-        q.col[0] = col.x, q.col[1] = col.y, q.col[2] = col.z, q.col[3] = 0.5f;
-        q.vel[0] = (w.s.x[i] - w.s.xp[i]) * 60.0f, q.vel[1] = 0, q.vel[2] = (w.s.z[i] - w.s.zp[i]) * 60.0f, q.vel[3] = shape;
+        q.col[0] = col.x, q.col[1] = col.y, q.col[2] = col.z, q.col[3] = pop;
+        q.vel[0] = (w.s.x[i] - w.s.xp[i]) * 60.0f, q.vel[1] = float(w.s.seed[i]) / 255.0f, q.vel[2] = (w.s.z[i] - w.s.zp[i]) * 60.0f;
+        q.vel[3] = shape;
     }
     // the mountain's bubble and the pearl guards' bubbles as soft discs of light
     if (w.m.bubble > 0 && ns < Renderer::kMaxShots) {
         ShotInst& q = shots_[ns++];
         q.pos[0] = w.m.driftX, q.pos[1] = 6.0f, q.pos[2] = face + 1.0f, q.pos[3] = 9.0f;
-        q.col[0] = 0.25f, q.col[1] = 0.25f, q.col[2] = 0.32f, q.col[3] = 0.05f;
-        q.vel[0] = q.vel[1] = q.vel[2] = 0, q.vel[3] = 0;
+        q.col[0] = 0.25f, q.col[1] = 0.25f, q.col[2] = 0.32f, q.col[3] = 1.0f;
+        q.vel[0] = q.vel[1] = q.vel[2] = 0, q.vel[3] = 5;  // a bubble
     }
     for (int i = 0; i < w.e.n && ns < Renderer::kMaxShots; ++i) {
         if (!(kEnemies[w.e.kind[i]].traits & kTBubble) || w.e.shield[i] <= 0) continue;
         ShotInst& q = shots_[ns++];
         q.pos[0] = w.e.x[i], q.pos[1] = 0.9f, q.pos[2] = w.e.z[i], q.pos[3] = kEnemies[w.e.kind[i]].p[0];
-        q.col[0] = 0.22f, q.col[1] = 0.24f, q.col[2] = 0.3f, q.col[3] = 0.05f;
-        q.vel[0] = q.vel[1] = q.vel[2] = 0, q.vel[3] = 0;
+        q.col[0] = 0.22f, q.col[1] = 0.24f, q.col[2] = 0.3f, q.col[3] = 1.0f;
+        q.vel[0] = q.vel[1] = q.vel[2] = 0, q.vel[3] = 5;  // a bubble
     }
     // TIME WARP tints the enemy; SINGULARITY's hole
     if (w.tickCount < w.singUntil && ns < Renderer::kMaxShots) {
         ShotInst& q = shots_[ns++];
         q.pos[0] = w.singX, q.pos[1] = 0.8f, q.pos[2] = w.singZ, q.pos[3] = 2.2f;
-        q.col[0] = 0.6f, q.col[1] = 0.2f, q.col[2] = 1.2f, q.col[3] = 0.15f;
-        q.vel[0] = q.vel[1] = q.vel[2] = 0, q.vel[3] = 0;
+        q.col[0] = 0.6f, q.col[1] = 0.2f, q.col[2] = 1.2f, q.col[3] = 1.0f;
+        q.vel[0] = q.vel[1] = q.vel[2] = 0, q.vel[3] = 5;  // a bubble
     }
     fd.shots = shots_;
     fd.shotCount = ns;

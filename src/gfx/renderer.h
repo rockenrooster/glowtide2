@@ -117,6 +117,7 @@ private:
     GLuint ubo_ = 0;
     GLuint pSky_ = 0, pLane_ = 0, pMesh_ = 0, pCreature_ = 0, pMountain_ = 0, pShot_ = 0, pLight_ = 0, pFx_ = 0, pDecal_ = 0,
            pRibbon_ = 0, pGlass_ = 0, pText_ = 0;
+    GLint uShotPass_ = -1;
     GLint uSkySun_ = -1, uCrPivot_ = -1, uCrAnim_ = -1, uMoOff_ = -1, uMoAxis_ = -1, uMoC_ = -1, uTextSpread_ = -1, uTextOpacity_ = -1;
     GLuint vaoEmpty_ = 0, vaoMesh_ = 0, vaoShot_ = 0, vaoLight_ = 0, vaoFx_ = 0, vaoDecal_ = 0, vaoRibbon_ = 0, vaoGlass_ = 0, vaoText_ = 0,
            vaoLane_ = 0;

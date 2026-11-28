@@ -24,6 +24,7 @@ struct Opt {
     int level = 1, from = 1, to = 10, seeds = 1, jobs = 4, iters = 6, upgrade = 0, stage = 1;
     int bot = kBotGreedy;
     float scale = 1.0f;
+    float u = 0, h = 0;  // trace: the bake's scales to try (0: the table's)
     const char* out = nullptr;
     const char* report = nullptr;
     const char* scene = nullptr;
@@ -54,6 +55,8 @@ bool parse(int argc, char** argv, Opt& o) {
         else if (!std::strcmp(k, "--upgrade")) o.upgrade = std::atoi(take());
         else if (!std::strcmp(k, "--stage")) o.stage = std::atoi(take());
         else if (!std::strcmp(k, "--scale")) o.scale = float(std::atof(take()));
+        else if (!std::strcmp(k, "--u")) o.u = float(std::atof(take()));
+        else if (!std::strcmp(k, "--h")) o.h = float(std::atof(take()));
         else if (!std::strcmp(k, "--bot")) {
             o.bot = botByName(take());
             if (o.bot < 0) return false;
@@ -153,7 +156,7 @@ BakeOut bakeLevel(int n, int iters) {
                 o.policy = kBotGreedy;
                 const RunResult g = runLevel(d, o, &w);
                 if (!g.won) {
-                    row.hScale *= 0.6f;
+                    row.hScale = maxv(1e-4f, row.hScale * 0.45f);  // down until greedy wins at all
                     continue;
                 }
                 const float r = g.seconds / maxv(1.0f, d.targetT);
@@ -165,7 +168,7 @@ BakeOut bakeLevel(int n, int iters) {
         };
         if (timed) {
             row.uScale = 0.1f;
-            tuneH(4);
+            tuneH(12);
         }
         for (int pass = 0; pass < 2; ++pass) {
             // enemy strength: a search in log space between 0.02 and 8
@@ -385,7 +388,8 @@ int main(int argc, char** argv) {
     }
     if (!std::strcmp(o.cmd, "trace")) {
         // A second a line: what the bot does and what the lane holds (tuning a level).
-        const LevelDef d = makeLevel(o.level);
+        BakedRow row{0, o.u > 0 ? o.u : 1.0f, o.h > 0 ? o.h : 1.0f, 0};
+        const LevelDef d = (o.u > 0 || o.h > 0) ? makeLevel(o.level, 0, &row) : makeLevel(o.level);
         describe(d);
         World w;
         w.init(d, o.seed);

@@ -94,7 +94,7 @@ const EnemyDef kEnemies[kEKindsTotal] = {
     {"SPORE MOTHER", "Breeds sporelings", 4, kVSummon, 2, 1, 20, 0, 1.6f, 0.75f, 0, kTBig, {3,3,kESporeling,0}},
     {"VINE CREEPER", "Turns your best gate into a divider", 4, kVSabotage, 1, 1, 12, 0, 2.0f, 0.45f, 0, 0, {0,0,0,0}},
     {"THORNBACK", "Regrows unless burned or corroded", 4, kVWalk, 2, 3, 18, 0, 2.2f, 0.55f, 0, kTRegen, {0.6f,0.15f,1.5f,0}},
-    {"ROOT BURROWER", "Tunnels to the lantern", 4, kVBurrow, 2, 3, 10, 0, 2.6f, 0.45f, 0, 0, {8,0,0,0}},
+    {"ROOT BURROWER", "Tunnels to the lantern", 4, kVBurrow, 2, 3, 10, 0, 2.6f, 0.45f, 0, 0, {13,0,0,0}},
     {"LEECH BLOOM", "Light shots feed it", 4, kVWalk, 3, 1, 20, 0, 1.0f, 0.80f, 0, kTAbsorb | kTBig, {0.4f,4,0,0}},
     // ---- world 5: Stormcrown
     {"STORM BAT", "Flies over the stream, dives at you", 5, kVFly, 1, 6, 2, 0, 4.5f, 0.32f, 0, kTAir, {0.4f,1,0,0}},
