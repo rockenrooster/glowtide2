@@ -23,7 +23,7 @@ void main() {
         float ph = fract(uTime.x * 2.4 + iVel.y);
         P.y += r * 0.5 * sin(ph * 3.14159);
         float speed = length(vec2(iVel.x, iVel.z));
-        vTail = uPass == 1 ? 1.25 + min(speed * 0.2, 2.6) : 1.25;
+        vTail = uPass == 1 && uTime.w > 0.5 ? 1.25 + min(speed * 0.2, 2.6) : 1.25;  // no streak on Low (fill rate)
         vec2 local = vec2(mix(-1.4, 1.4, c.x), mix(-vTail, 2.15, c.y));
         wp = P + uCamRight.xyz * (local.x * r) + uCamUp.xyz * (local.y * r);
         vQ = local;

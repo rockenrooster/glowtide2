@@ -656,8 +656,16 @@ MeshCpu buildCreature(int kind, int world, int lod, Rig& rig) {
     CB b;
     b.rig = &rig;
     const WorldLook& L = worldLook(world);
-    b.body = L.body;
-    b.belly = L.belly;
+    // GLOWTIDE's glooms read as a bright crowd (purple in the first land): the world's dark body lifted toward its accent.
+    auto lift = [](u32 c, u32 accent, float mix, float gain) {
+        auto ch = [&](int s) {
+            const float v = (float((c >> s) & 255) * (1.0f - mix) + float((accent >> s) & 255) * mix) * gain;
+            return u32(clampv(int(v), 0, 255));
+        };
+        return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+    };
+    b.body = lift(L.body, L.accent, 0.35f, 1.6f);
+    b.belly = lift(L.belly, L.accent, 0.4f, 1.5f);
     b.eye = L.accent;
     build(b, kind, world);
     b.m.finalize();
