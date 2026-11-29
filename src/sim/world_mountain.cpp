@@ -10,6 +10,8 @@ namespace g2::sim {
 
 namespace {
 
+constexpr int kFinaleForm = 50;  // THE GLOOMHEART, level 600
+
 inline i64 shareOf(i64 v, float f) {
     const double d = double(v) * double(f);
     return d > double(INT64_MAX / 4) ? INT64_MAX / 4 : i64(d + 0.5);
@@ -102,6 +104,7 @@ void World::mountainInit() {
     }
     if (def.kind == kHoldout) m.partCount = 0;  // a night spire: nothing to break
     for (int k = 0; k < 3; ++k) addMove(M.moves[k]);
+    m.baseMoves = m.moveCount;
 }
 
 // ---- mechanisms --------------------------------------------------------------------------------------------------
@@ -737,6 +740,9 @@ void World::mountainThresholds() {
     }
     const MountainDef& M = kMountains[m.form];
     while (m.phase < 4 && M.phaseAt[m.phase] > 0 && left <= M.phaseAt[m.phase]) {
+        // THE GLOOMHEART (CONTENT M50: "a move from every world's Titan in turn"): each phase's pair replaces the last
+        // one's and the heart stays (stacked, its last phase ran nine moves at once and no stream could stand them)
+        if (m.form == kFinaleForm) m.moveCount = m.baseMoves;
         for (int k = 0; k < 2; ++k) addMove(M.adds[m.phase][k]);
         ++m.phase;
         addEvent(kEvMountainPhase, 0, m.faceZ, m.phase);

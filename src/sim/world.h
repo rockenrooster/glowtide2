@@ -119,7 +119,8 @@ struct Mountain {
     int partCount = 0;
     ActiveMove moves[kMaxMoves];
     int moveCount = 0;
-    float faceZ = 40;            // where shots strike it (the lane's end; less when it walks)
+    int baseMoves = 0;           // the moves it starts with (the finale's phases replace what came after them)
+    float faceZ = 40;           // where shots strike it (the lane's end; less when it walks)
     float walked = 0;
     float driftX = 0;            // a drifting mountain's offset
     i64 bubble = 0, bubbleMax = 0;

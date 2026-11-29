@@ -8,7 +8,7 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
 | Part | State |
 |---|---|
 | Simulation (`src/sim`) | Done: 50 upgrades, 50 enemies (plus 5 children), 50 mountains with parts, phases and Titan scripts, 16 gate kinds (×50 and ÷20, the calculator's eight, hazards), boost orbs, the damage model, waves, bots (greedy, novice, podless, drafter), the level machine (calendar, 33 recipes), ENDLESS stages. Unit tests: 2,169 checks (with the sound's) |
-| The bake | All 600 levels baked to the difficulty curve (2026-11-29, build 33): 586 accepted, the rest eased by `verifyfix`; greedy wins all 600; the Titans 480, 540 and 600 are short fights until the owner decides their fix (see "All 600 levels on the difficulty curve") |
+| The bake | All 600 levels baked to the difficulty curve (2026-11-29, build 33): 586 accepted, the rest eased by `verifyfix`; build 34 baked again the 60 the bots now play differently and made the Titans 480, 540 and 600 full fights (see "The three short Titans"); greedy wins all 600 |
 | Renderer (`src/gfx`) | Done: HDR forward renderer (R11G11B10F), bloom pyramid, ACES composite with each world's grade, FXAA; signed-distance models meshed at start-up (creatures with per-part animation, mountains pre-broken into 40 chunks, towers, barrels, allies, gates, crystals, props); instanced meshes; shots and the flood's light map; particles; decals; beams; glass gates; a screen-space sky. Three tiers picked by a GPU probe |
 | View (`src/game/view.cpp`) | Done: every sim event becomes particles, beams, rings, numbers, camera kicks, hit-stops; the mountain cracks at 75/50/25% and falls chunk by chunk with dawn |
 | Screens and flow | Done: HOME (raised shot, PLAY, ENDLESS, ARMORY, LEVELS, update pill), LEVELS with the world strip, ARMORY (three tabs, fifty tiles each, the met thing's model turning), ENDLESS and DAILY TIDE, the draft and curses, results (stars, crown, time, tide, MVP), lose with a counter tip, PAUSE, SETTINGS (sound, music, haptics, auto-fire, reduce flashing, damage numbers, QUALITY, reset), first-meeting cards (the game at full speed under them) |
@@ -97,6 +97,25 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   all four (2,694 checks). Bake 1-100: 99 accepted; level 100 (EMBERDEEP's Fortress) keeps the row the search ended
   on: its reservoir flood melts the mountain in seconds, so no health gives greedy 0.82-1.0 T (it plays: novice 6 of 6,
   greedy at the margin 4 of 4). Novice 6 of 6 on 11, 14, 17 and the Titan 60; flow 72 of 72; ENDLESS stage 20+ 6 of 6.
+- **The three short Titans** (the owner: "Fix"; build 34). The bots learned what a player does against them: greedy
+  steps out of a shell falling on the lantern 0.7 s before it lands (the novice 1.3 s, with room for its wobble); once
+  its wisps have kept coming up to a NULL for 3 s and none got past, it charges comets for 20 s, each held until it
+  clears the floor by half again (the novice holds each the full three seconds), then fires plain to look again (where
+  a big stream's heavy shots get through, as on most NULL MONOLITH levels, it keeps firing: charging there had lost
+  528); a line through a geode it could not open in twenty times the seconds before the geode slips by counts as
+  blocked (the finale's geodes, sized for the stream past its x² gate, sank below it, and their plates took every wisp
+  for seconds while greedy kept its line on them). THE GLOOMHEART's phases come in turn (CONTENT M50: "a move from
+  every world's Titan in turn"): each replaces the last one's pair and the heart stays, three moves at a time instead
+  of nine. `titantune`: 480 greedy 102-107 s of its 162 (novice 5 of 6), 540 99-147 s of 168 (novice 6 of 6), 600
+  131-138 s of 174 (novice 6 of 6); they had been 25, 4 and 12 s. `--sim verify` against build 33's found 50 levels the
+  new bots play differently (mostly faster: they had fed geodes they could not open); those and every cannon and NULL
+  level were baked again (60 levels in 20 minutes, 57 accepted), `verifyfix` over all 600 eased seven (115, 240, 314,
+  451, 458, 501, 587), and Titan 60 came out at greedy's edge (it lost two of three nearby; the novice won 1 of 6), so it
+  has a hand row (u 0.09, h 5.0: greedy 85-99 s of 120, missing its slack 3 of 3, novice 6 of 6). The changed levels'
+  median best time stays 0.75 T; six levels past the tutorial finish under 0.3 T (nine before). `--sim verify` 600 of
+  600; novice 6 of 6 on 11, 14, 17, 21 and 60, 4 of 6 on the Titans 120 and 240; ENDLESS stage 20+ 6 of 6, one world
+  reached 6 of 6, two 5 of 6; unit tests 4,716 checks (twelve new: the dodge, the charge, the blocked geode, the
+  finale's turns); flow 73 of 73; determinism ok. `--sim trace` also counts the wisps fired and snuffed each second.
 - **All 600 levels on the difficulty curve** (the owner: "you can do the full 600 level pass and release"; build 33).
   The bake sized every level past the tutorial to its slack (two hours on four cores): 586 of 600 accepted. Of the
   other fourteen, ten were eased by `verifyfix`, 336 and 581 already won, and the Titans 480 and 600 (with 540, which
@@ -114,7 +133,7 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   corrupted gates, the tide, the light wall, the maw); between them the stream never comes back, at any enemy strength
   (greedy lost with enemies 100,000 times weaker). The fix is the owner's call: greedy dodging shells and charging into
   a NULL would let the tuner size 480 and 540 again; the finale's moves could come in turn ("a move from every world's
-  Titan in turn", CONTENT M50) instead of all at once.
+  Titan in turn", CONTENT M50) instead of all at once. (Done in build 34: "The three short Titans", above.)
 - **ENDLESS froze after stage 11** (the owner, on the web app): it was the draft. A run that has reached one world
   drafts from that world's four upgrades, each to V: twenty ranks, gone by about stage 11 between the drafts, the
   curse's two extra picks and the crystals' ranks; the next draft had no card and no way on. The pool now takes in the

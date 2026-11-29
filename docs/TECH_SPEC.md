@@ -159,9 +159,9 @@ table format, grown).
 
 | Bot | Plays |
 |---|---|
-| `greedy` | G1's: scores candidate lines a second ahead with a forecast (gates' products, the front, the geodes' worth), takes upgrades when their worth beats the stream's loss; reacts to saboteurs and strikes |
+| `greedy` | G1's: scores candidate lines a second ahead with a forecast (gates' products, the front, the geodes' worth), takes upgrades when their worth beats the stream's loss; reacts to saboteurs and strikes; steps out of a shell falling on the lantern 0.7 s before it lands; holds CHARGE past a NULL (each comet half again over its floor); a line through a geode it cannot open before the geode slips by counts as blocked (since build 34) |
 | `podless` | `greedy` that never takes an upgrade (the worth test's baseline and the bake's floor) |
-| `novice` | `greedy`'s line choice 0.6 s late, with 0.4 m of aim noise, taking only upgrades within 1.5 m of its line, never reacting to strikes |
+| `novice` | `greedy`'s line choice 0.6 s late, with 0.4 m of aim noise, taking only upgrades within 1.5 m of its line, reacting to no strike but a shell on the lantern (1.3 s before), charging each comet past a NULL for the full three seconds |
 | `drafter` | `greedy` plus ENDLESS's draft and curse choices (by the worth table) |
 
 ### 3.8 The bake and the tests

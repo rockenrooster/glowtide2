@@ -190,8 +190,10 @@ points." Before it: "make sure all of the levels are beatable by a perfect bot".
   greedy wins, back up by halves to the strongest that passes, then the mountain alone back up as far as greedy still
   wins (so the fight keeps its length); past the tutorial "wins" means at full aim and with the level's slack missed,
   two in three each (eased at full aim alone, a level sat where only perfect play wins); it writes the table (flag 2).
-  All 600 levels were baked to the curve on 2026-11-29 (586 accepted, the rest eased this way). The formula's estimate of the stream is far off on many
-  of them (163 had 1,500 times the enemy greedy could hold), which the balancing pass will meet.
+  All 600 levels were baked to the curve on 2026-11-29 (586 accepted, the rest eased this way); build 34 baked again
+  the 60 the bots then played differently (they had learned the late Titans' answers: below) and tuned the Titans
+  480, 540 and 600 with `titantune`. The formula's estimate of the stream is far off on many of them (163 had 1,500
+  times the enemy greedy could hold), which the balancing pass will meet.
 - Power-ups and jackpots are bonuses: the bots do not count on them, so the bake does not size the enemy for them.
 - The first ten keep every gloom at 1 HP.
 
@@ -214,7 +216,8 @@ points." Before it: "make sure all of the levels are beatable by a perfect bot".
     middle where a second disc's stream crosses.
   - Locks: "=12" at the end of a ×2, ×2 column the stream already makes 12 a second through.
 - The bots learn each mechanic as it is built (they dodge bombs, use portals, break enemy gates, read locks), so the
-  bake can size levels that use them.
+  bake can size levels that use them. Already learned (build 34): stepping out of a shell falling on the lantern,
+  charging comets past a NULL that lets no wisp by, keeping a line off a geode they cannot open before it slips by.
 
 ## 8. Numbers after 100 (for later)
 

@@ -17,11 +17,16 @@ struct Bot {
     int policy = kBotGreedy;
     float aim = 0;
     int nextDecide = 0;
+    bool charging = false;  // holding CHARGE for a comet past a NULL
+    float nullT = 0;        // seconds its wisps have come up to a NULL and none got past
+    float chargeUntil = 0;  // it charges comets until then, then fires plain to look again
     Rng rng;
     void reset(int p, u64 seed) {
         policy = p;
         aim = 0;
         nextDecide = 0;
+        charging = false;
+        nullT = chargeUntil = 0;
         rng.reseed(seed, 1234);
     }
     Input act(const World& w);

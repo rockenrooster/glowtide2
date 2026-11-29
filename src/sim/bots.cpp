@@ -3,6 +3,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "core/tuning.h"
+
 namespace g2::sim {
 
 namespace {
@@ -94,6 +96,36 @@ Input Bot::act(const World& w) {
         for (int i = 0; i < w.e.n; ++i) low += (w.e.hp[i] > 0 && w.e.z[i] < 6.0f) ? 1 : 0;
         in.ability = low >= (policy == kBotNovice ? 8 : 5);
     }
+    // A NULL erases every shot under its floor near the face. Once its wisps have kept coming up to it for 3 s and none got
+    // past (a big stream's heavy shots, a calculator's overflow, do: there it keeps firing, as a pause would thin them),
+    // it charges comets for 20 s, each held until it clears the floor by half again (the novice: the full three
+    // seconds), then fires plain to look again.
+    if (w.def.overcharge) {
+        i64 floorP = 0;
+        float band = 0;
+        for (int k = 0; k < w.m.moveCount; ++k)
+            if (w.m.moves[k].def.type == kMvNull)
+                floorP = maxv(floorP, i64(w.m.moves[k].def.p[1]) * maxv<i64>(1, w.def.P)), band = maxv(band, w.m.moves[k].def.p[0]);
+        if (floorP <= 0) {
+            charging = false, nullT = 0;
+        } else if (charging) {
+            if (w.bankT >= 3.0f || (policy != kBotNovice && w.bank * 5 / 4 / maxv(1, w.lanternCount()) >= floorP * 3 / 2))
+                charging = false;  // let go: the comet flies
+        } else if (w.time() < chargeUntil) {
+            charging = true;
+        } else {
+            const float z1 = w.m.faceZ - band;
+            int coming = 0, past = 0;
+            for (int i = 0; i < w.s.n; ++i) {
+                if (w.s.power[i] <= 0 || w.s.kind[i] != 0 || (w.s.state[i] & kSsComet)) continue;
+                if (w.s.z[i] > z1 + 0.5f) ++past;  // half a metre in: one that just crossed dies on the next tick
+                else if (w.s.z[i] > z1 - 10.0f && w.s.z[i] <= z1) ++coming;
+            }
+            nullT = past > 0 ? 0.0f : coming >= 3 ? nullT + kTick : nullT;
+            if (nullT >= 3.0f) chargeUntil = w.time() + 20.0f, nullT = 0, charging = true;
+        }
+        in.charge = charging;
+    }
     const int period = policy == kBotNovice ? 36 : 15;
     if (w.tickCount < nextDecide) return in;
     nextDecide = w.tickCount + period;
@@ -111,10 +143,28 @@ Input Bot::act(const World& w) {
         threatX[nt] = w.e.x[i];
         threatW[nt++] = (float(kEnemies[w.e.kind[i]].bite) + minv(6.0f, 0.3f * hpU)) * (15.0f - w.e.z[i]) / 15.0f;
     }
+    // A geode a line could not open in twenty times the seconds before it slips by only eats that line's stream (the
+    // finale's sank under its gates and their plates took every wisp for seconds): the line is blocked while it stands
+    // on it, and it is no prize. The plate is wider. (Closer calls keep the old reading: the line model is rough.)
+    auto geodeTouch = [&](int gI) {
+        const Geode& G = w.def.geodes[gI];
+        return (w.geodeShield[gI] > 0 ? maxv(G.radius, 0.5f * tune.plateWidth) : G.radius) + 0.35f;
+    };
+    auto geodeOpens = [&](int gI, float x) {
+        const Geode& G = w.def.geodes[gI];
+        if (G.speed <= 0) return true;
+        const double below = lineGain(w, x, t, 0.0f, w.geodeZ[gI] - (w.geodeShield[gI] > 0 ? tune.plateGap : 0.0f));
+        const double rate = double(w.fireRate()) * double(w.wispPower()) * maxv(0.1, below);
+        const double secs = (double(w.geodeHp[gI]) + double(maxv<i64>(0, w.geodeShield[gI]))) / maxv(1.0, rate);
+        return secs <= 20.0 * double((w.geodeZ[gI] - tune.geodeSlipZ) / G.speed);
+    };
     for (int c = 0; c < kCandidates; ++c) {
         const float x = lo + (hi - lo) * float(c) / float(kCandidates - 1);
         // the straight line's gain through the gates as they will stand
-        const double prod = lineGain(w, x, t, look, 1e9f);
+        double prod = lineGain(w, x, t, look, 1e9f);
+        if (policy != kBotPodless)
+            for (int gI = 0; gI < w.def.geodeCount; ++gI)
+                if (w.geodeState[gI] == 1 && w.geodeZ[gI] >= 3.0f && std::fabs(x - w.geodeX[gI]) < geodeTouch(gI) && !geodeOpens(gI, x)) prod = 0;
         float score = float(std::log2(maxv(0.05, prod)));
         // walls on the line cost time: the seconds of this line's stream they would take
         for (int b = 0; b < w.def.barrierCount; ++b) {
@@ -158,12 +208,13 @@ Input Bot::act(const World& w) {
             const float left = maxv(0.0f, 1.0f - t / maxv(1.0f, w.def.targetT));
             for (int gI = 0; gI < w.def.geodeCount; ++gI) {
                 if (w.geodeState[gI] != 1 || w.geodeZ[gI] < 3.0f) continue;
+                const Geode& G = w.def.geodes[gI];
                 const float d = std::fabs(x - w.geodeX[gI]);
                 const float reach = policy == kBotNovice ? 0.9f : 1.3f;
                 if (d > reach) continue;
-                if (w.def.geodes[gI].kind == kGeodeBoost) continue;  // a power-up is a bonus the bake does not count on
-                const float boost = 1.0f;
-                score += 2.6f * boost * upgradeWorth(w.def.geodes[gI].upgrade) * (0.4f + left) * (1.0f - d / reach);
+                if (G.kind == kGeodeBoost) continue;  // a power-up is a bonus the bake does not count on
+                if (!geodeOpens(gI, x)) continue;     // one it cannot open is no prize
+                score += 2.6f * upgradeWorth(G.upgrade) * (0.4f + left) * (1.0f - d / reach);
             }
             for (int r = 0; r < w.def.ringCount; ++r) {
                 if (w.ringState[r] != 1) continue;
@@ -178,6 +229,13 @@ Input Bot::act(const World& w) {
                 if (!S.alive || S.z > 14.0f) continue;
                 if (std::fabs(x - S.x) < S.r + 0.4f) score -= 1.5f;
             }
+        // a shell falling on the lantern (it costs pips): step out of it late, to keep the line as long as it can (the
+        // novice sooner, with room for its wobble)
+        for (int k = 0; k < kMaxStrikes; ++k) {
+            const Strike& S = w.strikes[k];
+            if (!S.alive || S.kind != kStShell || S.z > 2.5f || S.warn > (policy == kBotNovice ? 1.3f : 0.7f)) continue;
+            if (std::fabs(x - S.x) < S.r + 0.6f + 0.45f) score -= 40.0f;
+        }
         if (std::fabs(x - aim) < 0.3f) score += 0.25f;  // keep a line
         if (score > best) best = score, bestX = x;
     }

@@ -806,7 +806,7 @@ int main(int argc, char** argv) {
         w.missRate = o.miss;
         Bot bot;
         bot.reset(o.bot, d.seed);
-        int erased = 0, converted = 0, hits[8] = {};
+        int erased = 0, converted = 0, fired = 0, snuffed = 0, hits[8] = {};
         bool given = o.upgrade <= 0;  // --upgrade U: the worth test's run (geodes shut, U at 15% of T; -1: nothing)
         while (w.result == Result::None && w.tickCount < int(3.5f * d.targetT * 60.0f)) {
             if (o.upgrade) {
@@ -820,6 +820,8 @@ int main(int argc, char** argv) {
                 const Event& ev = w.events[k];
                 if (ev.type == kEvShotErased) erased += ev.a;
                 if (ev.type == kEvConvert) converted += ev.a;
+                if (ev.type == kEvFire) ++fired;
+                if (ev.type == kEvGateDiv) snuffed += ev.b;
                 if (ev.type == kEvHit && ev.b >= 0 && ev.b < 8) ++hits[ev.b];
             }
             if (w.tickCount % 60 == 0) {
@@ -827,12 +829,12 @@ int main(int argc, char** argv) {
                 for (int i = 0; i < w.e.n; ++i) low += w.e.z[i] < 10.0f ? 1 : 0;
                 for (const Pool& P : w.pools) pools += P.alive ? 1 : 0;
                 std::printf("t %5.1f aim %5.2f tide %8lld shots %4d enemies %4d (low %3d) lowest %5.1f core %2d hp %lld/%lld deliv %lld canc %lld"
-                            " | erased %d conv %d pools %d moves %d hits %d/%d/%d/%d/%d/%d\n",
+                            " | fired %d snuffed %d erased %d conv %d pools %d moves %d hits %d/%d/%d/%d/%d/%d\n",
                             w.time(), in.aimX, (long long)w.tide, w.s.n, w.e.n, low, w.lowestEnemyZ, w.core, (long long)w.m.hp,
-                            (long long)w.m.hpMax, (long long)w.delivered, (long long)w.cancelled, erased, converted, pools, w.m.moveCount,
-                            hits[0], hits[1], hits[2], hits[3], hits[4], hits[5]);
+                            (long long)w.m.hpMax, (long long)w.delivered, (long long)w.cancelled, fired, snuffed, erased, converted, pools,
+                            w.m.moveCount, hits[0], hits[1], hits[2], hits[3], hits[4], hits[5]);
                 w.lowestEnemyZ = 1e9f;
-                erased = converted = 0;
+                erased = converted = fired = snuffed = 0;
                 for (int& h : hits) h = 0;
             }
         }

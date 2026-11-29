@@ -453,6 +453,78 @@ static void testLevels() {
     }
 }
 
+// The late Titans' answers: greedy steps out of a shell falling on the lantern, charges comets past a NULL (plain
+// wisps die there), keeps its line off a geode it cannot open before it slips by; the finale's phases come in turn.
+static void testTitanAnswers() {
+    World w;
+    {
+        LevelDef d = bareLane();
+        w.init(d);
+        w.enemyOff = true;
+        Bot b;
+        b.reset(kBotGreedy, 1);
+        for (int t = 0; t < 30; ++t) w.tick(b.act(w));
+        const float at = w.launcherX;
+        const int core = w.core;
+        w.strike(at, kMuzzleZ, 1.2f, 2.0f, kStShell);
+        float away = 0;
+        for (int t = 0; t < 130; ++t) w.tick(b.act(w)), away = maxv(away, std::fabs(w.launcherX - at));
+        G2_CHECK(away >= 1.8f);
+        G2_CHECK(w.core == core);
+    }
+    {
+        LevelDef d = bareLane();
+        for (int k = 1; k <= 50; ++k)
+            if (kMountains[k].moves[0].type == kMvNull && !kMountains[k].titan) d.mountain = u8(k);
+        G2_CHECK(d.mountain != 1);
+        d.overcharge = 1;
+        Input plain;
+        plain.firing = true;
+        w.init(d);
+        w.enemyOff = true;
+        for (int t = 0; t < 600; ++t) w.tick(plain);
+        G2_CHECK(w.delivered == 0);
+        w.init(d);
+        w.enemyOff = true;
+        Bot b;
+        b.reset(kBotGreedy, 1);
+        int charged = 0, comets = 0;
+        for (int t = 0; t < 1200; ++t) {
+            const Input in = b.act(w);
+            charged += in.charge ? 1 : 0;
+            w.tick(in);
+            for (int k = 0; k < w.eventCount; ++k) comets += w.events[k].type == kEvComet ? 1 : 0;
+        }
+        G2_CHECK(charged > 500 && comets >= 3);
+        G2_CHECK(w.delivered > 0);
+    }
+    {
+        LevelDef d = bareLane();
+        d.geodes[0] = Geode{};
+        d.geodes[0].t = 0;
+        d.geodes[0].speed = 2.0f;
+        d.geodes[0].radius = 0.7f;
+        d.geodes[0].hp = i64(1) << 40;
+        d.geodeCount = 1;
+        w.init(d);
+        w.enemyOff = true;
+        Bot b;
+        b.reset(kBotGreedy, 1);
+        for (int t = 0; t < 120; ++t) w.tick(b.act(w));
+        G2_CHECK(w.geodeState[0] == 1 && std::fabs(w.launcherX - w.geodeX[0]) > 1.0f);
+    }
+    {
+        w.init(makeLevel(600));
+        w.enemyOff = true;
+        for (const float left : {0.79f, 0.59f, 0.39f, 0.19f}) {
+            w.m.hp = i64(double(w.m.hpMax) * double(left));
+            w.tick(Input{});
+            G2_CHECK(w.m.moveCount <= w.m.baseMoves + 2);
+        }
+        G2_CHECK(w.m.phase == 4);
+    }
+}
+
 static void testDeterminism() {
     World a, b;
     const LevelDef d = makeLevel(130);
@@ -535,6 +607,7 @@ int main() {
     testCalculator();
     testDamage();
     testLevels();
+    testTitanAnswers();
     testDeterminism();
     testNoAllocation();
     std::printf("[tests] %d checks, %d failed (%.1f s)\n", g_checks, g_failures, nowSeconds() - t0);
