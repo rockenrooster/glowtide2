@@ -82,6 +82,7 @@
     X(packEvery, 6.0f)          /* Runner packs: a pack this often */                                                \
     /* ---- art and feel ---- */                                                                                     \
     X(glowStrength, 0.7f)                                                                                            \
+    X(shotGlow, 0.7f)           /* the shots' own light, on top of the glow (the owner: bullets too glowy) */        \
     X(glowUnit, 0.34f)          /* alpha of a unit's disc in the glow buffer */                                      \
     X(glowUnitSize, 1.7f)       /* radii */                                                                          \
     X(lightUnit, 0.13f)         /* alpha of a unit's disc in the light map */                                        \

@@ -23,7 +23,7 @@ float sdUnevenCapsule(vec2 p, float r1, float r2, float h) {
 void main() {
     highp vec2 p = vQ;
     vec3 col = vCol.rgb;
-    if (vKind < 0.5) {
+    if (vKind < 0.5 || vKind > 6.5) {
         // The tip leans and wobbles; the body is a circle joined smoothly to it (GLOWTIDE's wisp).
         float t = uTime.x;
         float lean = (vSeed - 0.5) * 0.7 + 0.18 * sin(t * 6.0 + vSeed * 30.0);
@@ -37,7 +37,8 @@ void main() {
             float lightD = length((p - vec2(-0.12, 0.18)) / vec2(0.5, 0.48));
             c = mix(c, col * 1.5 + vec3(0.25, 0.2, 0.1), (1.0 - smoothstep(0.7, 1.0, lightD)) * 0.8);
             float core = length((p - vec2(-0.14, 0.26)) / vec2(0.22, 0.21));
-            c = mix(c, vec3(4.0, 3.7, 3.1), (1.0 - smoothstep(0.55, 1.0, core)) * 0.95);
+            // the white-hot core; a comet's dimmer, a heavy gold shot rather than a glare (the owner: "too glowy")
+            c = mix(c, vec3(4.0, 3.7, 3.1) * (vKind > 6.5 ? 0.4 : 1.0), (1.0 - smoothstep(0.55, 1.0, core)) * 0.95);
             // At dawn the wisps turn round: two happy eyes.
             if (uTime.y > 0.3) {
                 for (int s = 0; s < 2; ++s) {
@@ -61,12 +62,12 @@ void main() {
             }
             float a = halo + streak;
             if (a < 0.004) discard;
-            oColor = sceneOut(col * a * uLaneB.w, 1.0);
+            oColor = sceneOut(col * a * uLaneB.w * uCamRight.w, 1.0);
         }
         return;
     }
     float r = length(p);
-    if (vKind > 5.5) {
+    if (vKind > 5.5 && vKind < 6.5) {
         // TUNGSTEN (the owner, 2026-11-28: "too much glow ... not very visible at all ... needs to show that they are hard
         // armor piercing bullets"): a steel flechette, nose up the lane (+y), tail fins, a cold metal highlight down its
         // length and a white-hot tip; its light only a thin tracer behind and a spark at the tip, no halo
@@ -108,6 +109,6 @@ void main() {
         float halo = r > 0.5 ? exp(-(r - 0.5) * 3.0) * 0.6 : 0.0;
         if (vKind > 2.5 && vKind < 3.5) halo += smoothstep(0.1, 0.0, abs(p.x * p.y)) * (1.0 - smoothstep(0.0, 2.2, r)) * 2.0;
         if (halo < 0.004) discard;
-        oColor = sceneOut(col * halo * uLaneB.w, 1.0);
+        oColor = sceneOut(col * halo * uLaneB.w * uCamRight.w, 1.0);
     }
 }

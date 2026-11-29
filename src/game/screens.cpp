@@ -1002,7 +1002,7 @@ bool Game::setupPicture(const char* name) {
         return true;
     }
     if (!std::strcmp(name, "play") || !std::strcmp(name, "showcase") || !std::strcmp(name, "pause") || !std::strcmp(name, "fall") ||
-        !std::strcmp(name, "card") || !std::strcmp(name, "quickfire")) {
+        !std::strcmp(name, "card") || !std::strcmp(name, "quickfire") || !std::strcmp(name, "comets")) {
         enterLevel(lv, false);
         if (name[0] != 'c') {  // "card": a fresh save, so the first meetings show their cards
             save_.metEnemy = save_.metUpgrade = save_.metMountain = ~u64(0);
@@ -1019,6 +1019,7 @@ bool Game::setupPicture(const char* name) {
                 if (kUpgrades[u].family != kFamBlessing) trayOrder_[trayCount_++] = u;
         }
         if (!std::strcmp(name, "fall")) runHeadless(true, 0.05f);
+        if (!std::strcmp(name, "comets")) world_.grantPower(kPwComets);  // every sixth shot a comet (OVERCHARGE's look)
         if (!std::strcmp(name, "quickfire")) {  // QUICKFIRE II just taken: its banner, its effect line, the stream's tint
             world_.grant(kUQuickfire);
             world_.grant(kUQuickfire);

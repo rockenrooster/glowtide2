@@ -754,7 +754,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
     FrameUniforms& fu = fd.fu;
     std::memcpy(fu.viewProj, cam.viewProj.m, sizeof fu.viewProj);
     fu.camPos = V4(cam.eyeNow, len);
-    fu.camRight = V4(cam.right, 0);
+    fu.camRight = V4(cam.right, tune.shotGlow);  // w: the shots' own light (halos, streaks), on top of the glow
     fu.camUp = V4(cam.up, 0);
     fu.time = V4(std::fmod(t_, 1000.0f), dawn, 1, float(tier_));
     // A low sun from the side and in front: the mountain's face takes a warm key light, the lane a grazing one; the glow
@@ -1097,7 +1097,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
             size *= 1.0f + 0.02f * float(ch);
         }
         if (w.s.state[i] & kSsStar) col = {2.6f, 2.0f, 0.8f}, shape = 3, size *= 1.4f;
-        if (w.s.state[i] & kSsComet) col = {2.6f, 2.4f, 1.6f}, size = 0.9f;
+        if (w.s.state[i] & kSsComet) col = {0.95f, 0.66f, 0.26f}, size = 0.6f, shape = 7;  // a heavy gold shot, not a glare (the owner)
         if (w.s.state[i] & kSsBurn) col = col * V3{1.2f, 0.85f, 0.6f};
         if (w.s.state[i] & kSsGolden) col = col * V3{1.3f, 1.05f, 0.45f};
         float y = w.s.kind[i] == 0 ? size * 1.05f : 0.55f;  // a wisp runs on the lane

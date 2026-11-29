@@ -3,7 +3,7 @@
 layout(std140) uniform Frame {
     highp mat4 uViewProj;
     highp vec4 uCamPos;      // xyz eye, w lane length
-    highp vec4 uCamRight;    // xyz the camera's right
+    highp vec4 uCamRight;    // xyz the camera's right, w the shots' own light (tune.shotGlow)
     highp vec4 uCamUp;       // xyz the camera's up
     highp vec4 uTime;        // x seconds (wrapped to 1000), y dawn 0..1, z HDR output scale, w tier (0 low, 1 medium, 2 high)
     highp vec4 uScreen;      // w, h, 1/w, 1/h

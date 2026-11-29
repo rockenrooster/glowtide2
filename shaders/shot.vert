@@ -4,7 +4,7 @@
 layout(location = 0) in vec4 iPos;   // x y z, size (m)
 layout(location = 1) in vec4 iCol;   // rgb (linear, > 1 glows), pop (0.3 .. 1.15 at birth, else 1)
 layout(location = 2) in vec4 iVel;   // vx, seed (0..1), vz (m/s), kind (0 wisp, 1 ball, 2 dart, 3 star, 4 spark, 5 bubble,
-                                     // 6 a steel flechette: TUNGSTEN)
+                                     // 6 a steel flechette: TUNGSTEN, 7 a comet: a wisp with a dim core)
 uniform int uPass;                    // 0 the bodies, 1 the light (halo, streak)
 out highp vec2 vQ;
 out vec4 vCol;
@@ -19,7 +19,7 @@ void main() {
     vec3 P = iPos.xyz;
     vec3 wp;
     vTail = 0.0;
-    if (kind < 0.5) {
+    if (kind < 0.5 || kind > 6.5) {
         // GLOWTIDE's hop as it flies; room above for the tip, below for the streak (longer the faster it goes)
         float ph = fract(uTime.x * 2.4 + iVel.y);
         P.y += r * 0.5 * sin(ph * 3.14159);
@@ -41,7 +41,7 @@ void main() {
         vec3 dir = sp > 0.01 ? v / sp : uCamUp.xyz;
         vec3 side = normalize(cross(dir, normalize(uCamPos.xyz - P)) + vec3(1e-4));
         float grow = uPass == 1 ? 2.2 : 1.0;
-        float stretch = 1.0 + min(sp * 0.05, 1.6) * ((kind > 1.5 && kind < 2.5) || kind > 5.5 ? 1.0 : 0.35);
+        float stretch = 1.0 + min(sp * 0.05, 1.6) * ((kind > 1.5 && kind < 2.5) || (kind > 5.5 && kind < 6.5) ? 1.0 : 0.35);
         wp = P + side * corner.x * r * grow + dir * corner.y * r * grow * stretch;
         vQ = corner * grow;
     }

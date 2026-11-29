@@ -97,6 +97,10 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   all four (2,694 checks). Bake 1-100: 99 accepted; level 100 (EMBERDEEP's Fortress) keeps the row the search ended
   on: its reservoir flood melts the mountain in seconds, so no health gives greedy 0.82-1.0 T (it plays: novice 6 of 6,
   greedy at the margin 4 of 4). Novice 6 of 6 on 11, 14, 17 and the Titan 60; flow 72 of 72; ENDLESS stage 20+ 6 of 6.
+- **Build 32: bullets' glow down again** (the owner: "the overcharge bullets were too glowy, they might need another
+  glow reduction pass", on just bullets): the shots' own light (halos, streaks) a further 30% (`tune.shotGlow` 0.7 on
+  top of `tune.glowStrength`), and a comet (OVERCHARGE's, COMET TRAIN's) is a heavy gold teardrop, 0.6 m, with a dim
+  core (shot kind 7) instead of a 0.9 m white glare. `--picture comets` shows COMET TRAIN's.
 - **Build 31, the owner's notes on build 30.** The glow 30% down everywhere (`tune.glowStrength` 0.7: bloom, the
   shots' light, effects, ribbons, the flood's light on the lane; "I think we need to blanket lower the glow by 30%").
   TUNGSTEN's darts are steel flechettes (a pointed nose, fins, a cold highlight, a white-hot tip, only a thin tracer
