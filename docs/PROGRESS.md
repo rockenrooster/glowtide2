@@ -71,6 +71,15 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   level 8's glooms to 1,093 HP), and the first ten levels keep every gloom at 1 HP whatever the stream. Levels 1-100
   baked again (100 of 100, about 9 minutes now that the streams are bigger); Titan 60 is the bake's own row again
   (the novice wins 6 of 6, greedy in about 111 s of its 120); ENDLESS 8 of 8 past stage 20.
+- **The buffer** (the owner: "x²/2 never passes any amount of bullets … maybe those gates should have a buffer? Like
+  change x to the buffer amount?", "same with the minus gates"): each shot was its own x of 1, so -2 and x²÷2 snuffed
+  every one. Now a calculator gate's x is the shots it took this second and the second's total is f(x) (GD 5.1): six a
+  second through -2 is four, through x²÷2 eighteen, through x² thirty-six; a unit test measures exactly that. The
+  per-shot x of the build before is gone. A shot brings at most 50 (level 10's mountain had been sized at eleven
+  billion). The buffer shows (the owner: "make sure there's a nice gate visual for the buffer"): the glass fills like
+  a tank over the second, "x=5" in it, the running answer above, sparks for shots it swallows; the font gained "=".
+- **Gate sizes and row shapes** (the owner: "make gates lots of different sizes and even stagger alternate them"):
+  from level 4, mixed sizes or thin-and-fat rows, and flat, zig-zag, brick or chevron rows (GD 5.1).
 - **Different levels one after another** (the owner: the first ten "feel very samey"): ten new recipes (GD 12.4); the
   first ten levels are each their own (Funnel, Plus or times, Stagger, Mind the minus, Square it, Sweepers, The vault,
   Algebra, Trap field, The calculator); after them a hash picks a recipe and never the level before's. Hazards come in

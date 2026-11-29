@@ -41,7 +41,7 @@ struct RibbonInst {
 struct GlassInst {
     float a[4];     // centre x, z, half width, height
     float col[4];
-    float info[4];  // kind, flash, shimmer, off
+    float info[4];  // a calculator's buffer (0 none, 1 + its second's share), flash, shimmer, off
 };
 
 enum MeshProg : u8 { kProgStatic, kProgCreature, kProgMountain };

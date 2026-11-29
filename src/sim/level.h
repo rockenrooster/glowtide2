@@ -91,18 +91,14 @@ inline double calcModel(int kind, i32 k, double x) {
     return fx < cap ? fx : cap;
 }
 
-// What a gate does to a stream along a straight line, for the bots and the sizing: C the shots (a multiplier clones),
-// R each shot's power in units of P; their product is the shots' x. The real gates act shot by shot (World::gates);
-// this is their average.
-inline void gateModel(int kind, i32 k, double& C, double& R) {
-    if (kind >= kGAdd && kind <= kGEquation && kind != kGPi) {  // the calculator: x becomes f(x), a gain as more shots
-        const double x = C * R, fx = calcModel(kind, k, x);
-        if (fx >= x) {
-            C *= fx / x;
-        } else {
-            R *= fx / x;
-            if (R < 1.0) { C *= R > 0.0 ? R : 0.02; R = 1.0; }
-        }
+// What a gate does to a stream along a straight line, for the bots and the sizing: C the shots for each fired wisp (a
+// multiplier clones), R each shot's power in units of P, `rate` the wisps fired a second. The real gates act shot by
+// shot (World::gates); this is their average.
+inline void gateModel(int kind, i32 k, double& C, double& R, double rate) {
+    if (kind >= kGAdd && kind <= kGEquation && kind != kGPi) {  // the calculator: a second's shots x become f(x)
+        const double x = (rate > 0.1 ? rate : 0.1) * C, f = calcModel(kind, k, x);
+        const double fx = f < x * 50.0 ? f : x * 50.0;  // a shot brings at most 50 (World::gates)
+        C = fx > 0.0 ? fx / (rate > 0.1 ? rate : 0.1) : C * 0.02;
         return;
     }
     switch (kind) {

@@ -203,7 +203,7 @@ i64 formulaEval(int row, i64 r) {
 World::~World() {
     if (!allocated_) return;
     delete[] s.x; delete[] s.z; delete[] s.xp; delete[] s.zp; delete[] s.vx; delete[] s.vz; delete[] s.z0;
-    delete[] s.tx; delete[] s.tz; delete[] s.power; delete[] s.power0; delete[] s.val; delete[] s.bits; delete[] s.flags; delete[] s.state;
+    delete[] s.tx; delete[] s.tz; delete[] s.power; delete[] s.power0; delete[] s.bits; delete[] s.flags; delete[] s.state;
     delete[] s.kind; delete[] s.aux; delete[] s.hits; delete[] s.chain; delete[] s.seed; delete[] s.born; delete[] s.lastEnemy;
     delete[] e.x; delete[] e.z; delete[] e.xp; delete[] e.zp; delete[] e.vx; delete[] e.push; delete[] e.timer; delete[] e.phase;
     delete[] e.height; delete[] e.chill; delete[] e.frozen; delete[] e.burnT; delete[] e.acidT; delete[] e.speedMul;
@@ -217,7 +217,7 @@ World::~World() {
 void World::allocate() {
     const int S = kMaxShots, E = kMaxEnemies;
     allocArr(s.x, S); allocArr(s.z, S); allocArr(s.xp, S); allocArr(s.zp, S); allocArr(s.vx, S); allocArr(s.vz, S);
-    allocArr(s.z0, S); allocArr(s.tx, S); allocArr(s.tz, S); allocArr(s.power, S); allocArr(s.power0, S); allocArr(s.val, S); allocArr(s.bits, S);
+    allocArr(s.z0, S); allocArr(s.tx, S); allocArr(s.tz, S); allocArr(s.power, S); allocArr(s.power0, S); allocArr(s.bits, S);
     allocArr(s.flags, S); allocArr(s.state, S); allocArr(s.kind, S); allocArr(s.aux, S); allocArr(s.hits, S); allocArr(s.chain, S);
     allocArr(s.seed, S); allocArr(s.born, S); allocArr(s.lastEnemy, S);
     allocArr(e.x, E); allocArr(e.z, E); allocArr(e.xp, E); allocArr(e.zp, E); allocArr(e.vx, E); allocArr(e.push, E);
@@ -249,6 +249,8 @@ void World::init(const LevelDef& d, u64 noiseSeed) {
         gateX[g] = gateXAt(G, 0);
         gateHw[g] = gateHwAt(G, 0);
         gateCarry[g] = 0;
+        gateBatchN[g] = 0;
+        gateBatchStart[g] = -1000;
         gateKind[g] = G.kind;
         gateK[g] = G.kind == kGCharge ? 2 : G.k;
         gateFill[g] = G.kind == kGReservoir ? G.k : 0;
@@ -687,7 +689,6 @@ int World::emitShot(float x, float z, i64 power, int kind, u32 sflags, float spe
     }
     if (rank(kUPhasing)) s.aux[i] = u8(kUpgrades[kUPhasing].rate[ri(kUPhasing)]);
     if (time() < rallyUntil && kind == 0) s.state[i] |= kSsRally;
-    s.val[i] = maxv<i64>(1, s.power[i] / maxv<i64>(1, def.P));
     return i;
 }
 
@@ -771,6 +772,7 @@ void World::moveShots(float dt) {
             }
             if ((s.state[i] & kSsReturning) && z <= kMuzzleZ) {
                 s.power[i] = 0;
+                s.state[i] |= kSsSpent;
                 continue;
             }
         }
@@ -780,11 +782,12 @@ void World::moveShots(float dt) {
                 splash(x, z, 2.0f, s.power[i], kSfAir, kUPlasma);
                 addEvent(kEvSplash, x, z, kUPlasma, 200);
                 s.power[i] = 0;
+                s.state[i] |= kSsSpent;
                 continue;
             }
         }
         if (s.kind[i] == kUScatter && z - s.z0[i] > kUpgrades[kUScatter].radius) {
-            s.power[i] = 0;  // pellets fade beyond their range
+            s.power[i] = 0, s.state[i] |= kSsSpent;  // pellets fade beyond their range
             continue;
         }
         for (int w = 0; w < winds; ++w)
@@ -880,7 +883,6 @@ void World::gates() {
                 s.power[i] = total / d;
                 gateCarry[g] = total % d;
                 if (s.power[i] <= 0) ++snuffed[g];
-                s.val[i] = maxv<i64>(1, s.val[i] / d);
                 s.chain[i] = 0;
                 ++passes[g];
                 passX[g] += s.x[i];
@@ -891,29 +893,28 @@ void World::gates() {
                 passX[g] += s.x[i];
                 continue;  // it pours while touched (below)
             }
-            // The calculator (the owner, 2026-11-28: "they should spread the bullets just like the multiply gates do"):
-            // x, the shot's value, becomes f(x). A gain spreads the shot into f(x)/x shots (the cloning below fans
-            // them); a loss weakens it by f(x)/x. A fraction rounds up or down by the shot's own seed, so the shares
-            // come out exact on average.
+            // The calculator (the owner, 2026-11-28): a gate keeps a buffer, the shots it has taken this second, and
+            // that count is its x ("change x to the buffer amount"). The k-th shot of the second brings f(k) - f(k-1)
+            // shots, fanned out as a multiplier's clones are ("they should spread the bullets just like the multiply
+            // gates do"), or none: it is absorbed. A second's total is f(x): six a second through -2 is four, through
+            // x²÷2 eighteen, through x² thirty-six.
             int calcK = 0;
             if (kind >= kGAdd && kind <= kGEquation && kind != kGPi) {
-                const i64 x = maxv<i64>(1, s.val[i]);
-                i64 fx = applyMath(kind, g, x);
-                if (gold) fx = fx < x ? x : satMul(fx, 2);  // GOLDEN TOUCH: no harm, twice the good
-                mathOut[g] = fx;
-                mathDown[g] = fx < x ? 1 : 0;
+                if (tickCount - gateBatchStart[g] >= 60) gateBatchStart[g] = tickCount, gateBatchN[g] = 0;
+                const i64 k1 = ++gateBatchN[g];
+                const i64 fk = applyMath(kind, g, k1), before = k1 > 1 ? applyMath(kind, g, k1 - 1) : 0;
+                i64 copies = maxv<i64>(0, fk - before);
+                if (gold) copies = maxv<i64>(1, satMul(copies, 2));  // GOLDEN TOUCH: no harm, twice the good
+                mathOut[g] = fk;
+                mathDown[g] = copies == 0 ? 1 : 0;
                 if (gateHurts(kind)) s.chain[i] = 0;
-                auto share = [&](i64 num) { return num / x + (satMul(i64(s.seed[i]), x) / 256 < num % x ? 1 : 0); };
-                s.val[i] = maxv<i64>(1, fx);
-                if (fx < x) {
-                    s.power[i] = fx > 0 ? share(satMul(s.power[i], fx)) : 0;
-                    if (s.power[i] <= 0) ++snuffed[g];
-                } else {
-                    const i64 copies = share(fx);
-                    if (copies >= 2) {
-                        calcK = int(minv<i64>(copies, 50));  // at most a x50's burst; the rest becomes power
-                        if (copies > 50) s.power[i] = maxv<i64>(1, satMul(s.power[i], copies) / 50);
-                    }
+                if (copies == 0) {
+                    s.power[i] = 0;
+                    ++snuffed[g];
+                } else if (copies >= 2) {
+                    // at most a x50's burst, the biggest multiplier: past it the sum is only shown (squares of a
+                    // dense stream had sized level 10's mountain at eleven billion)
+                    calcK = int(minv<i64>(copies, 50));
                 }
                 if (!calcK) {
                     ++passes[g];
@@ -925,7 +926,6 @@ void World::gates() {
                 int k = G.k + (kindle >= 3 ? 1 : 0);
                 if (gold) k *= 2;
                 s.power[i] = satMul(s.power[i], k);
-                s.val[i] = satMul(s.val[i], k);
                 produced += s.power[i] - s.power[i] / k;
                 ++passes[g];
                 passX[g] += s.x[i];
@@ -949,7 +949,6 @@ void World::gates() {
                     if (s.chain[i] >= 2) s.power[i] = scaleP(s.power[i], 1.0f + kUpgrades[kUChainlink].power[minv(2, chainRank - 1)] * over(kUChainlink));
                 }
                 k = maxv(1, k);
-                s.val[i] = kind == kGPi ? maxv<i64>(1, satMul(s.val[i], 355) / 113) : satMul(s.val[i], k);
             }
             k = maxv(1, k);
             const i64 p = s.power[i];
@@ -981,7 +980,6 @@ void World::gates() {
                 s.tz[n] = s.tz[i];
                 s.power[n] = p;
                 s.power0[n] = p;
-                s.val[n] = s.val[i];
                 s.bits[n] = s.bits[i];
                 s.flags[n] = s.flags[i];
                 s.state[n] = s.state[i];
@@ -1179,6 +1177,7 @@ void World::shotsHitEnemies() {
             splash(s.x[i], s.z[i], kUpgrades[kUMortar].radius, s.power[i], f, kUMortar);
             addEvent(kEvSplash, s.x[i], s.z[i], kUMortar, int(kUpgrades[kUMortar].radius * 100));
             s.power[i] = 0;
+            s.state[i] |= kSsSpent;
             continue;
         }
         const float rs = shotRadius(i);
@@ -1214,6 +1213,7 @@ void World::shotsHitEnemies() {
         s.lastEnemy[i] = u16(e.born[best] * 7 + e.seed[best]);
         if (phasing && loss == 0) s.aux[i] = u8(s.aux[i] - 1);
         s.power[i] = loss >= before ? 0 : mk > 1.0f ? maxv<i64>(0, own - i64(double(loss) / double(mk))) : own - loss;
+        if (s.power[i] <= 0) s.state[i] |= kSsSpent;  // its hit shows (kEvHit)
         s.hits[i] = u8(minv(255, s.hits[i] + 1));
         // On-hit charms and ammunition (GD 7.3; CT 2).
         if ((s.state[i] & kSsBurn) && e.hp[best] > 0 && !(kEnemies[e.kind[best]].traits & kTNoBurn)) {
@@ -1230,6 +1230,7 @@ void World::shotsHitEnemies() {
             splash(s.x[i], s.z[i], rad, before, f, s.kind[i], best);
             addEvent(kEvSplash, s.x[i], s.z[i], s.kind[i], int(rad * 100));
             s.power[i] = 0;
+            s.state[i] |= kSsSpent;
         }
         if (s.power[i] <= 0 && rank(kUShrapnel) && !(s.state[i] & kSsFragment) && s.kind[i] != kUPlasma) {
             const int nf = int(kUpgrades[kUShrapnel].rate[ri(kUShrapnel)]);
@@ -1266,6 +1267,7 @@ void World::shotsHitMountain() {
         if (!def.hasMountain()) {
             if (def.kind == kFestival || def.kind == kHoldout || def.kind == kGauntlet) delivered += s.power[i];
             s.power[i] = 0;
+            s.state[i] |= kSsSpent;
             continue;
         }
         bool reflected = false;
@@ -1282,6 +1284,7 @@ void World::shotsHitMountain() {
             continue;
         }
         s.power[i] = 0;
+        s.state[i] |= kSsSpent;  // the face's sparks show it
     }
     // returned ricochets climb again
     for (int i = 0; i < s.n; ++i)
@@ -1295,10 +1298,14 @@ void World::shotsHitMountain() {
 void World::removeDeadShots() {
     int o = 0;
     for (int i = 0; i < s.n; ++i) {
+        if (s.power[i] <= 0 && !(s.state[i] & kSsSpent) && fizzleCount < kMaxFizzles) {
+            fizzleX[fizzleCount] = s.x[i], fizzleZ[fizzleCount] = s.z[i], fizzleKind[fizzleCount] = s.kind[i];
+            ++fizzleCount;
+        }
         if (s.power[i] <= 0 || s.z[i] < -2.0f) continue;
         if (o != i) {
             s.x[o] = s.x[i]; s.z[o] = s.z[i]; s.xp[o] = s.xp[i]; s.zp[o] = s.zp[i]; s.vx[o] = s.vx[i]; s.vz[o] = s.vz[i];
-            s.z0[o] = s.z0[i]; s.tx[o] = s.tx[i]; s.tz[o] = s.tz[i]; s.power[o] = s.power[i]; s.power0[o] = s.power0[i]; s.val[o] = s.val[i];
+            s.z0[o] = s.z0[i]; s.tx[o] = s.tx[i]; s.tz[o] = s.tz[i]; s.power[o] = s.power[i]; s.power0[o] = s.power0[i];
             s.bits[o] = s.bits[i]; s.flags[o] = s.flags[i]; s.state[o] = s.state[i]; s.kind[o] = s.kind[i]; s.aux[o] = s.aux[i];
             s.hits[o] = s.hits[i]; s.chain[o] = s.chain[i]; s.seed[o] = s.seed[i]; s.born[o] = s.born[i]; s.lastEnemy[o] = s.lastEnemy[i];
         }
@@ -1559,6 +1566,7 @@ void World::spendPips(int pips, int kind) {
 // ---- the tick (TS 3.2) -------------------------------------------------------------------------------------------
 void World::tick(const Input& in) {
     eventCount = 0;
+    fizzleCount = 0;
     if (result != Result::None) return;
     const float dt = kTick;
     const float t = time();

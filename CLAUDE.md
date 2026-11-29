@@ -55,6 +55,6 @@ from stage N), `--tier 0|1|2`, `--bot greedy|novice|podless|drafter`, `--picture
 C++20, no exceptions, no RTTI, warnings are errors. `src/sim` is deterministic (no wall clock, no libm beyond
 `sqrt`/`floor`, `-ffp-contract=off`, no allocation after `World::init`). OpenGL ES 3.0; shaders `#version 300 es` with
 the prelude, validated by glslangValidator at build time and embedded. No heap allocation in the frame. The font holds
-capitals, digits and `.,:!?'-+%/()×÷` (UI text goes through `fontSafe()`), plus `²³√π` and a lowercase `x` for the
+capitals, digits and `.,:!?'-+%/()×÷` (UI text goes through `fontSafe()`), plus `²³√π`, a lowercase `x` and `=` for the
 gate labels drawn in the world (`tools\bake_font.py` draws ² and ³ from the digits, without its corner rounding, which
 erases thin strokes).

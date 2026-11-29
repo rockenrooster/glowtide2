@@ -307,6 +307,17 @@ void View::onTick(const World& w) {
     const V3 flood = L.flood;
     const V3 gloom = L.gloom;
     const float face = w.m.faceZ;
+    // Shots that died on a wall, a snuffer, lava, a strike, a trap gate, a geode… (World::fizzle*): a puff of their
+    // own light where each one went out, with a flash (the owner: "missing VFX for bullet destruction")
+    for (int k = 0; k < w.fizzleCount; ++k) {
+        V3 col;
+        float size, shape;
+        shotLook(w.fizzleKind[k], lin(flood), col, size, shape);
+        const V3 p{w.fizzleX[k], 0.5f, w.fizzleZ[k]};
+        burst(p, 5, col * 1.6f, 3.2f, 0.11f, 1, 0.38f, 1.0f);                                     // sparks
+        spawn(p, {0, 0.3f, 0}, col * 1.5f, 1.0f, 0.6f, 0, 0.18f, 1.8f);                          // a flash
+        spawn({p.x, 0.06f, p.z}, {0, 0, 0}, col * 1.2f, 0.9f, 0.22f, 4, 0.28f, 3.2f);            // a ring on the lane
+    }
     for (int i = 0; i < w.eventCount; ++i) {
         const Event& e = w.events[i];
         const V3 at{e.x, 0.6f, e.z};
@@ -332,7 +343,10 @@ void View::onTick(const World& w) {
                 if (e.b > 0) burst({e.x, 0.8f, e.z}, 3, {0.6f, 0.15f, 0.25f}, 2.0f, 0.12f, 6, 0.6f);
                 if (e.a >= 0 && e.a < kMaxGates) gateFlash_[e.a] = minv(1.0f, gateFlash_[e.a] + 0.2f);
                 break;
-            case kEvGateMath:  // the calculator shows its answer: a shot's power after it, a few times a second
+            case kEvGateMath:  // the calculator shows its answer, f of its buffer, a few times a second
+                // a shot it takes without passing drops into its tank as sparks
+                if (e.b && e.a >= 0 && e.a < w.def.gateCount)
+                    burst({e.x, 1.6f, e.z}, 2, lin(rgb(gateColor(w.def.gates[e.a].kind))) * 1.6f, 1.2f, 0.08f, 1, 0.35f);
                 if (e.a >= 0 && e.a < w.def.gateCount && t_ - gatePopT_[e.a] > 0.4f) {
                     gatePopT_[e.a] = t_;
                     const u32 c = e.b ? 0xFF8A80 : (gateColor(w.def.gates[e.a].kind) >> 1 & 0x7F7F7F) + 0x808080;
@@ -610,8 +624,7 @@ void View::onTick(const World& w) {
                 spawn({e.x, 0.05f, e.z}, {0, 0, 0}, {2.4f, 0.9f, 0.3f}, 1, 2.2f, 4, 0.4f, 0.6f);
                 kick(0.15f);
                 break;
-            case kEvShotErased:
-                if ((w.tickCount % 3) == 0) burst({e.x, 0.6f, e.z}, 4, {0.3f, 0.25f, 0.3f}, 1.5f, 0.3f, 2, 0.7f, 0.5f);
+            case kEvShotErased:  // the shots' own puffs show where (the fizzles above); this event's place is a guess
                 break;
             case kEvConvert:
                 burst({e.x, 0.8f, e.z}, 6, gloom * 1.4f, 2.0f, 0.25f, 0, 0.5f);
@@ -826,7 +839,11 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
             const V3 cc = gold ? V3{1.4f, 1.0f, 0.3f} : c;
             q.a[0] = gx, q.a[1] = G.z, q.a[2] = hw, q.a[3] = 2.0f;
             q.col[0] = cc.x, q.col[1] = cc.y, q.col[2] = cc.z, q.col[3] = 1.0f;
-            q.info[0] = float(kind), q.info[1] = flash, q.info[2] = 1.0f, q.info[3] = off ? 1.0f : 0.0f;
+            // a calculator gate's buffer fills its glass over its second (the owner: "a nice gate visual for the buffer")
+            const int age = w.tickCount - w.gateBatchStart[g];
+            const bool buffering = kind >= kGAdd && kind <= kGEquation && kind != kGPi && w.gateBatchN[g] > 0 && age < 60;
+            q.info[0] = buffering ? 1.0f + float(age) / 60.0f : 0.0f;
+            q.info[1] = flash, q.info[2] = 1.0f, q.info[3] = off ? 1.0f : 0.0f;
         }
     }
     // barriers (walls one metre a segment), bumpers, snuffers, rings, geodes
@@ -1208,11 +1225,16 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         size *= 1.0f + 0.25f * gateFlash_[g];
         label({w.gateX[g] + w.m.gearOffset, 1.15f, G.z}, buf, (gateColor(kind) >> 2 & 0x3F3F3F) + 0xC0C0C0, size);  // near-white, a hint of the kind
         if (kind == kGHeavy) label({w.gateX[g] + w.m.gearOffset, 0.5f, G.z}, "HEAVY", 0xFFD870, maxv(base * 0.8f, size * 0.42f));
+        const bool calc = kind >= kGAdd && kind <= kGEquation && kind != kGPi;
+        if (calc && w.gateBatchN[g] > 0 && w.tickCount - w.gateBatchStart[g] < 60) {
+            std::snprintf(buf, sizeof buf, "x=%lld", (long long)w.gateBatchN[g]);  // the buffer: shots taken this second
+            label({w.gateX[g] + w.m.gearOffset, 0.42f, G.z}, buf, 0xFFFFFF, maxv(base * 0.8f, size * 0.5f));
+        }
         if (G.t1 > 0) {  // a temporary gate: how long this visit lasts (red on a bad one; an equation never tells)
             const float left = (G.t1 - G.t0) - gateVisitTime(G, w.time());
             std::snprintf(buf, sizeof buf, "%dS", maxv(1, int(left + 0.99f)));
             const u32 col = kind == kGEquation ? 0xE8E8FF : gateHurts(kind) ? 0xFF8080 : 0x80FFE0;
-            label({w.gateX[g] + w.m.gearOffset, 0.5f, G.z}, buf, col, maxv(base * 0.8f, size * 0.42f));
+            label({w.gateX[g] + w.m.gearOffset, calc ? 2.6f : 0.5f, G.z}, buf, col, maxv(base * 0.8f, size * 0.42f));
         }
     }
     for (int g = 0; g < w.def.geodeCount; ++g) {

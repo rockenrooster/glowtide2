@@ -37,6 +37,7 @@ enum ShotState : u16 {
     kSsRally = 1u << 8,     // RALLY's burst: +1 at its next gate
     kSsGolden = 1u << 9,
     kSsDark = 1u << 10,     // an eclipse priest's darkness took half of it
+    kSsSpent = 1u << 11,    // used up on an enemy, the mountain or its own splash: no fizzle when it goes
 };
 
 struct Shots {
@@ -48,8 +49,6 @@ struct Shots {
     float *tx = nullptr, *tz = nullptr;  // a lob's landing point, a homing shot's target, an orb's life
     i64 *power = nullptr;
     i64 *power0 = nullptr;  // its power when fired or cloned (SHRAPNEL's fragments)
-    i64 *val = nullptr;     // its x for the calculator: the units of P its fired wisp has grown to (every gate's
-                            // factor multiplies it; a calculator gate makes it f(x) by spreading the shot)
     u64 *bits = nullptr;    // gates passed
     u32 *flags = nullptr;   // ShotFlag of its kind
     u16 *state = nullptr;   // ShotState
@@ -327,6 +326,9 @@ public:
     // gates as they are now
     float gateX[kMaxGates] = {}, gateHw[kMaxGates] = {};
     i64 gateCarry[kMaxGates] = {};
+    // A calculator gate's buffer: the shots it has taken this second (its x) and the tick the second began
+    i64 gateBatchN[kMaxGates] = {};
+    i32 gateBatchStart[kMaxGates] = {};
     i32 gateK[kMaxGates] = {};       // its factor now (charge, countdown)
     u8 gateKind[kMaxGates] = {};     // its kind now (mystery revealed, flip)
     i64 gateFill[kMaxGates] = {};    // charge: power through it; countdown: shots through it; reservoir: wisps left
@@ -398,6 +400,13 @@ public:
 
     Event events[kMaxEvents];
     int eventCount = 0;
+    // Shots that died this tick on anything but an enemy or the mountain (a wall, a snuffer, lava, a strike, a trap
+    // gate, a geode…): where, for the view's puff (the owner: "missing VFX for bullet destruction for hitting some
+    // objects")
+    static constexpr int kMaxFizzles = 32;
+    float fizzleX[kMaxFizzles] = {}, fizzleZ[kMaxFizzles] = {};
+    u8 fizzleKind[kMaxFizzles] = {};
+    int fizzleCount = 0;
 
     // ---- internals shared by the parts of World (world_*.cpp)
     void addEvent(u8 type, float x, float z, i32 a = 0, i32 b = 0, i64 v = 0, float x2 = 0, float z2 = 0);

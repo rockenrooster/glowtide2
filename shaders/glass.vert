@@ -1,7 +1,7 @@
 // Gate glass (TECH_SPEC 5.2 pass 5): an upright panel across the gate's opening.
 layout(location = 0) in vec4 iA;    // centre x, z, half width, height
 layout(location = 1) in vec4 iCol;  // rgb tint (linear), strength
-layout(location = 2) in vec4 iInfo; // kind, flash, shimmer speed, off (frozen, jammed, rooted)
+layout(location = 2) in vec4 iInfo; // buffer (0 none, 1 + the second's share), flash, shimmer speed, off (frozen, jammed, rooted)
 out highp vec2 vQ;
 out vec4 vCol;
 out vec4 vInfo;

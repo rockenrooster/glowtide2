@@ -192,19 +192,22 @@ static void testCalculator() {
     G2_CHECK(formulaEval(22, 1) == 24 && formulaEval(11, 1) == 3 && formulaEval(14, 1) == 3);  // (x+3)!, √(x+8), πx²
     // a jackpot is unknown to the model; a known one is read
     double Cj = 1, Rj = 3;
-    gateModel(kGEquation, 8, Cj, Rj);
+    gateModel(kGEquation, 8, Cj, Rj, 1.0);
     G2_CHECK(Cj == 1 && Rj == 3);
-    gateModel(kGEquation, 2, Cj, Rj);
-    G2_CHECK(Cj * Rj > 15.9 && Cj * Rj < 16.1 && Rj == 3);  // (x+1)² of 3: more shots, not heavier ones
-    // the model: +3 then X squared is 16 from a fresh shot, the other way round 4
+    gateModel(kGEquation, 2, Cj, Rj, 3.0);
+    G2_CHECK(Cj > 5.3 && Cj < 5.4 && Rj == 3);  // (x+1)² of a buffer of 3 a second: 16, more shots, not heavier ones
+    // the model, a wisp a second: +3 then x squared is 16, the other way round 4; six a second through -2 is four
     double C = 1, R = 1;
-    gateModel(kGAdd, 3, C, R);
-    gateModel(kGPow, 2, C, R);
+    gateModel(kGAdd, 3, C, R, 1.0);
+    gateModel(kGPow, 2, C, R, 1.0);
     G2_CHECK(C * R > 15.9 && C * R < 16.1);
     C = 1, R = 1;
-    gateModel(kGPow, 2, C, R);
-    gateModel(kGAdd, 3, C, R);
+    gateModel(kGPow, 2, C, R, 1.0);
+    gateModel(kGAdd, 3, C, R, 1.0);
     G2_CHECK(C * R > 3.9 && C * R < 4.1);
+    C = 1, R = 1;
+    gateModel(kGSub, 2, C, R, 6.0);
+    G2_CHECK(C * 6.0 > 3.9 && C * 6.0 < 4.1);
     // a hazard works only inside its window
     d.gates[0].t0 = 1.0f;
     d.gates[0].t1 = 2.0f;
@@ -216,33 +219,49 @@ static void testCalculator() {
     G2_CHECK(w.gateWorking(0));
     for (int t = 0; t < 60; ++t) w.tick(in);
     G2_CHECK(!w.gateWorking(0));
-    // in play: a +3 then an x² across the lane. Each fired wisp's x goes 1, 4, 16, and the gates spread it as a
-    // multiplier does (the owner: "they should spread the bullets just like the multiply gates do"): every shot keeps
-    // power 1 and there are four, then sixteen, times as many a metre
+    // in play, the buffer (the owner: "x²/2 never passes any amount of bullets … change x to the buffer amount"): a
+    // stream of six a second through a gate across the lane; every shot keeps power 1 and what passes in a second is
+    // f(6): -2 four, x²÷2 eighteen, x² thirty-six
+    {
+        struct Case { int kind, k, want; } cases[3] = {{kGSub, 2, 4}, {kGEquation, 6, 18}, {kGPow, 2, 36}};
+        for (const Case& cs : cases) {
+            LevelDef p = bareLane();
+            p.P = 1;
+            p.gates[0] = Gate{};
+            p.gates[0].z = 6, p.gates[0].hw = 4.8f, p.gates[0].kind = u8(cs.kind), p.gates[0].k = cs.k;
+            p.gateCount = 1;
+            World v;
+            v.init(p);
+            v.enemyOff = true;
+            Input fire;
+            fire.firing = true;
+            for (int t = 0; t < 60 * 6; ++t) v.tick(fire);
+            // the shots above the gate: the stream runs 9 m/s, so 18 m of it is two seconds' worth
+            int above = 0, bad = 0;
+            for (int i = 0; i < v.s.n; ++i)
+                if (v.s.z[i] > 7.0f && v.s.z[i] < 25.0f) ++above, bad += v.s.power[i] != 1 ? 1 : 0;
+            const float perSecond = float(above) / 2.0f;
+            G2_CHECK(bad == 0 && perSecond > 0.8f * float(cs.want) && perSecond < 1.2f * float(cs.want));
+        }
+    }
+    // shots that die on a wall leave a puff where they died (World::fizzle*); shots spent on the mountain do not
     {
         LevelDef p = bareLane();
-        p.P = 1;
-        p.gates[0] = Gate{};
-        p.gates[0].z = 8, p.gates[0].hw = 4.8f, p.gates[0].kind = kGAdd, p.gates[0].k = 3;
-        p.gates[1] = Gate{};
-        p.gates[1].z = 13, p.gates[1].hw = 4.8f, p.gates[1].kind = kGPow, p.gates[1].k = 2;
-        p.gateCount = 2;
+        p.barriers[0] = Barrier{};
+        p.barriers[0].z = 9, p.barriers[0].x0 = -4.5f, p.barriers[0].x1 = 4.5f, p.barriers[0].health = 1000000;
+        p.barrierCount = 1;
         World v;
         v.init(p);
         v.enemyOff = true;
         Input fire;
         fire.firing = true;
-        for (int t = 0; t < 150; ++t) v.tick(fire);
-        int low = 0, mid = 0, high = 0, wrong = 0;
-        for (int i = 0; i < v.s.n; ++i) {
-            const float z = v.s.z[i];
-            const i64 want = z < 7.5f ? 1 : (z > 8.5f && z < 12.5f) ? 4 : (z > 13.5f && z < 20.0f) ? 16 : -1;
-            if (want < 0) continue;
-            (want == 1 ? low : want == 4 ? mid : high) += 1;
-            wrong += (v.s.val[i] != want || v.s.power[i] != 1) ? 1 : 0;
+        int fizzles = 0, near = 0;
+        for (int t = 0; t < 120; ++t) {
+            v.tick(fire);
+            fizzles += v.fizzleCount;
+            for (int k = 0; k < v.fizzleCount; ++k) near += std::fabs(v.fizzleZ[k] - 9.0f) < 0.6f ? 1 : 0;
         }
-        const float dLow = float(low) / 6.5f, dMid = float(mid) / 4.0f, dHigh = float(high) / 6.5f;  // shots a metre
-        G2_CHECK(low > 0 && wrong == 0 && dMid > 2.5f * dLow && dHigh > 2.5f * dMid);
+        G2_CHECK(fizzles > 0 && near == fizzles);
     }
     // a blinker: there 1-2 s, then every 3 s again
     Gate blink;

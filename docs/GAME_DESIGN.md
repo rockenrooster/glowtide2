@@ -120,13 +120,21 @@ gate, inherited by clones; G1 5.4's crossing test). Beams (railgun) split at gat
 | Countdown | ×k ↓ | Starts ×k; every 100 shots through it lowers it by 1, down to ×2 | k 20-50 | World 6 |
 
 **The calculator's keys** (the owner, 2026-11-28: "addition subtraction, powers, logs, square roots, pi … even algebra
-gates"). Every shot carries an x: the units of `P` its fired wisp has grown to (1 when fired; a ×k, a heavy or a ÷
-gate multiplies or divides it too). A calculator gate makes x into f(x), and like a multiplier it spreads the shot
-(the owner: "they should spread the bullets just like the multiply gates do"): a gain becomes f(x)/x shots fanned out
-(at most a ×50's burst, the rest as power), a loss weakens the shot by f(x)/x; a fraction rounds by the shot's own
-seed, so it comes out exact on average. So the order on a line matters (+3 then x² is 16 shots from one fresh wisp; x²
-then +3 is 4), and x² after ×2 ×2 ×2 is 64. Labels use a lowercase x; equations are drawn smaller; every label shrinks
-to fit its gate.
+gates"). A calculator gate keeps a **buffer**: the shots it has taken this second are its x (the owner: "x²/2 never
+passes any amount of bullets … change x to the buffer amount"). The k-th shot of the second brings f(k) - f(k-1)
+shots, fanned out as a multiplier's clones are (the owner: "they should spread the bullets just like the multiply
+gates do"), or none (it is absorbed); so a second's total is f(x): six a second through -2 is four, through x²÷2
+eighteen, through x² thirty-six, and through +3 nine. A shot brings at most 50 (the biggest multiplier; past it the sum
+is only shown: squares of a dense stream had sized level 10's mountain at eleven billion). Every shot keeps its power.
+The gate shows its buffer: its glass fills like a tank over the second (a rippling bright surface, rising bubbles,
+whitening near the top, empty when the next second starts), "x=5" sits in the glass, the running f(x) floats up a few
+times a second, and a shot it absorbs sparks into the tank. Labels use a lowercase x; equations are drawn smaller;
+every label shrinks to fit its gate.
+
+**Sizes and row shapes** (the owner: "make gates lots of different sizes and even stagger alternate them"): from level
+4 each level draws its gates' sizes (as built; mixed from tiny to huge, ×0.55-×1.8; thin and fat in turn along each
+row) and its rows' shape (flat; zig-zag; bricks, every other row shifted; chevrons). A gate with a wall just below keeps
+its size; neighbours that come to touch share the room.
 
 | Kind | Label | Rule | Colour | From (campaign level) |
 |---|---|---|---|---|

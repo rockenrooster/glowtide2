@@ -56,18 +56,19 @@ double lineGain(const World& w, float x, float t, float look, float zMax) {
     }
     const double r0 = double(maxv<i64>(1, w.wispPower() / maxv<i64>(1, w.def.P)));
     double C = 1.0, R = r0;
+    const double rate = double(w.fireRate());  // a calculator gate works on the shots it takes a second
     for (int q = 0; q < n; ++q) {
         const int g = on[q];
         const Gate& G = w.def.gates[g];
         const int kind = w.gateKindNow(g);
         if (kind >= kGAdd) {
-            gateModel(kind, G.k, C, R);
+            gateModel(kind, G.k, C, R, rate);
             continue;
         }
         const float f = w.gateFactorShown(g);  // with KINDLE, GOLDEN TOUCH, sabotage
-        if (kind == kGDiv) gateModel(kGDiv, i32(maxv(1.0f, f)), C, R);
-        else if (kind == kGMystery || kind == kGReservoir) gateModel(kind, 0, C, R);
-        else if (kind == kGHeavy) gateModel(kGHeavy, i32(f), C, R);
+        if (kind == kGDiv) gateModel(kGDiv, i32(maxv(1.0f, f)), C, R, rate);
+        else if (kind == kGMystery || kind == kGReservoir) gateModel(kind, 0, C, R, rate);
+        else if (kind == kGHeavy) gateModel(kGHeavy, i32(f), C, R, rate);
         else if (f > 0) C *= double(f);
     }
     return C * R / r0;

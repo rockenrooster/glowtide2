@@ -214,6 +214,64 @@ void addBonusGate(Gen& g, float z, float t0, float dur) {
     if (g.rng.f01() < 0.3f) G.cycle = dur + g.rng.range(5.0f, 9.0f);
 }
 
+// A level's look (the owner, 2026-11-28: "make gates lots of different sizes and even stagger alternate them"): its
+// gates' sizes (as built; mixed from tiny to huge; thin and fat in turn along each row) and its rows' shape (flat;
+// zig-zag; bricks, every other row shifted; chevrons). A gate with a wall just below keeps its size (the wall fits it).
+void varyGates(Gen& g) {
+    LevelDef& d = g.d;
+    const int sizes = int(g.rng.next() % 3u), shape = int(g.rng.next() % 4u);
+    auto walled = [&](const Gate& G) {
+        for (int b = 0; b < d.barrierCount; ++b)
+            if (d.barriers[b].z < G.z && d.barriers[b].z > G.z - 3.0f && d.barriers[b].x1 > G.cx - G.hw && d.barriers[b].x0 < G.cx + G.hw)
+                return true;
+        return false;
+    };
+    // the rows: gates sharing a z, in order across the lane
+    int row[kMaxGates], nr = 0;
+    float rowZ[kMaxGates];
+    for (int i = 0; i < d.gateCount; ++i) {
+        row[i] = -1;
+        if (d.gates[i].t1 > 0) continue;
+        for (int r = 0; r < nr; ++r)
+            if (std::fabs(rowZ[r] - d.gates[i].z) < 0.6f) row[i] = r;
+        if (row[i] < 0) rowZ[nr] = d.gates[i].z, row[i] = nr++;
+    }
+    static const float kMixed[5] = {0.55f, 0.8f, 1.0f, 1.35f, 1.8f};
+    for (int r = 0; r < nr; ++r) {
+        int ids[kMaxGates], n = 0;
+        for (int i = 0; i < d.gateCount; ++i)
+            if (row[i] == r) {
+                int k = n++;
+                for (; k > 0 && d.gates[ids[k - 1]].cx > d.gates[i].cx; --k) ids[k] = ids[k - 1];
+                ids[k] = i;
+            }
+        const float zig = g.rng.range(0.9f, 1.7f), shift = (r & 1) ? 1.2f : -1.2f, tilt = (r & 1) ? 1.5f : -1.5f;
+        for (int j = 0; j < n; ++j) {
+            Gate& G = d.gates[ids[j]];
+            const bool keep = walled(G) || G.kind == kGReservoir;
+            if (!keep && sizes == 1) G.hw *= kMixed[g.rng.next() % 5u];
+            if (!keep && sizes == 2) G.hw *= (j & 1) ? 0.6f : 1.45f;
+            G.hw = clampv(G.hw, 0.55f, 3.2f);
+            if (keep) continue;
+            if (shape == 1 && n > 1) G.z += (j & 1) ? zig : -zig;
+            if (shape == 2) G.cx += shift;
+            if (shape == 3) G.z += tilt * std::fabs(G.cx) / kHW;
+            G.cx = clampv(G.cx, -kHW + G.hw + 0.1f, kHW - G.hw - 0.1f);
+        }
+        // neighbours that now touch (on the same z) share the room between them
+        for (int j = 1; j < n; ++j) {
+            Gate& A = d.gates[ids[j - 1]];
+            Gate& B = d.gates[ids[j]];
+            if (std::fabs(A.z - B.z) > 0.6f) continue;
+            const float room = std::fabs(B.cx - A.cx) - 0.35f, need = A.hw + B.hw;
+            if (need > room && room > 0.2f) {
+                const float s = room / need;
+                A.hw = maxv(0.5f, A.hw * s), B.hw = maxv(0.5f, B.hw * s);
+            }
+        }
+    }
+}
+
 // One of the rows' gates blinks in and out for the rest of the level (a stateful kind never: it would lose its count).
 void addBlinker(Gen& g, int i) {
     if (i < 0 || i >= g.d.gateCount) return;
@@ -685,7 +743,7 @@ float lineProduct(const LevelDef& d, float x, float zMax = 1e9f) {
         const int kind = G.kind == kGMystery ? G.hiddenKind : G.kind;
         if (kind == kGFlip || kind == kGReservoir) continue;
         if (kind == kGCharge) C *= double(maxv(2, G.k / 3));
-        else gateModel(kind, G.k, C, R);
+        else gateModel(kind, G.k, C, R, double(tune.fireRate));
     }
     return float(minv(C * R, 1e30));
 }
@@ -1016,6 +1074,7 @@ static void fillLevel(LevelDef& d, Gen& g) {
     }
     d.recipe = u8(recipe);
     buildRecipe(g, recipe, rows);
+    if (g.world * 60 + g.local >= 4 && kind != kHoldout) varyGates(g);  // sizes and row shapes from level 4
     // a hazard now and then past the first ten; the hand-made sixth shows the first boost orb
     if (!d.handMade && g.hazardOK && kind != kHoldout && recipe != kRHazardSweep && g.rng.f01() < 0.3f + 0.2f * g.h) {
         float zs[8];

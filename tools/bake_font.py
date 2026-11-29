@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ .,:!?'-+%/()×÷²³√πx"  # x: the calculator gates' variable (x², √x)
+CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ .,:!?'-+%/()×÷²³√πx="  # x and =: the calculator gates' variable and buffer (x², x=6)
 DIGITS = "0123456789"
 SUPERS = {"²": "2", "³": "3"}  # drawn from the digit itself, smaller, its top above the capitals' (the font's own are faint)
 SUPER_SCALE = 0.66
