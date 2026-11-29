@@ -53,24 +53,12 @@ void Feedback::setTide(const World& w, bool paused) {
 }
 
 void Feedback::reset(const LevelDef& d) {
-    // The pop ladder's row of each gate (GD 16): rows counted from the lantern, gates within half a metre share one.
     for (int g = 0; g < d.gateCount; ++g) {
-        int row = 0;
-        float zs[kMaxGates];
-        int nz = 0;
-        for (int h = 0; h < d.gateCount; ++h) {
-            if (d.gates[h].z >= d.gates[g].z - 0.5f) continue;
-            bool seen = false;
-            for (int k = 0; k < nz; ++k) seen = seen || std::fabs(zs[k] - d.gates[h].z) < 0.5f;
-            if (!seen) zs[nz++] = d.gates[h].z;
-        }
-        row = nz;
-        gateRow_[g] = u8(minv(row, 5));
         gateKind_[g] = d.gates[g].kind;
         gateNoteAt_[g] = -1;
     }
     lastPip_ = lastChip_ = lastPop_ = lastThump_ = lastTink_ = lastPff_ = lastTick_ = lastZap_ = lastGateHaptic_ = lastHit_ = lastBoom_ =
-        lastDiv_ = lastHeavy_ = -10;
+        lastDiv_ = lastHeavy_ = lastGateSnd_ = lastBigGate_ = -10;
 }
 
 void Feedback::onTick(const World& w, float t) {
@@ -100,34 +88,29 @@ void Feedback::onTick(const World& w, float t) {
                 }
                 break;
             case kEvGatePass: {
-                // The pop ladder, grown (LOOK_AND_SOUND 5.3): a prism note from the band's chord, a rung up for each row
-                // from the lantern and for each doubling of the factor; x20 and up a chord; a heavy gate a deep strike.
+                // A gate's sound is its own, not the band's (the owner, 2026-11-28: the music-tied notes were "kind of
+                // annoying"): a crisp glass tick for a multiplier, a calculator's key click, a heavy gate's thump, and a
+                // low chime under a big multiplier. Fixed pitches with a little jitter, at most twenty a second.
                 const int g = clampv(e.a, 0, kMaxGates - 1);
                 if (t - gateNoteAt_[g] < 0.09f && t >= gateNoteAt_[g]) break;
                 gateNoteAt_[g] = t;
-                const float k = maxv(2.0f, float(e.v));
-                const int step = clampv(int(std::log2(k) + 0.5f) - 1, 0, 5);
-                const int note = clampv(2 * int(gateRow_[g]) + step, 0, 10);
-                const float vel = minv(1.0f, 0.45f + 0.1f * float(e.b));
-                if (gateKind_[g] == kGHeavy) {
-                    if (every(lastHeavy_, t, 0.25f)) {
-                        if (sound_ && mixer_) mixer_->gateNote(note, vel, pan(e.x), 2, false);
-                        play(kSndThump, 0.35f, pan(e.x), 0.8f);
-                    }
-                } else if (sound_ && mixer_) {
-                    mixer_->gateNote(note, vel, pan(e.x), 0, k >= 20);
-                }
                 if (every(lastGateHaptic_, t, 0.085f)) haptic(kHapticLight, t);
-                break;
-            }
-            case kEvGateDiv: {  // a muted note an octave down, and the breath
-                const int g = clampv(e.a, 0, kMaxGates - 1);
-                if (e.b > 0 && every(lastDiv_, t, 0.12f)) {
-                    if (sound_ && mixer_) mixer_->gateNote(clampv(2 * int(gateRow_[g]), 0, 10), 0.6f, pan(e.x), 1, false);
-                    if (every(lastPff_, t, 0.3f)) play(kSndPff, 0.3f, pan(e.x), 0.9f);
+                if (!every(lastGateSnd_, t, 0.05f)) break;
+                const float vel = minv(1.0f, 0.55f + 0.08f * float(e.b));
+                const int kind = gateKind_[g];
+                if (kind == kGHeavy) {
+                    if (every(lastHeavy_, t, 0.25f)) play(kSndThump, 0.35f, pan(e.x), 0.8f);
+                } else if (kind >= kGAdd && kind <= kGEquation) {
+                    play(kSndTink, 0.15f * vel, pan(e.x), 1.2f + 0.05f * rnd());
+                } else {
+                    play(kSndTick, 0.2f * vel, pan(e.x), 1.3f + 0.06f * rnd());
                 }
+                if (e.v >= 10 && every(lastBigGate_, t, 0.45f)) play(kSndChime, 0.16f, pan(e.x), 0.7f);
                 break;
             }
+            case kEvGateDiv:  // the breath of a stream cut down
+                if (e.b > 0 && every(lastDiv_, t, 0.12f)) play(kSndPff, 0.26f, pan(e.x), 0.85f + 0.06f * rnd());
+                break;
             case kEvGateReveal: play(kSndChime, 0.4f, pan(e.x), 1.2f); break;
             case kEvGateChange:
                 if (e.b == 5) play(kSndFreeze, 0.5f, pan(e.x));

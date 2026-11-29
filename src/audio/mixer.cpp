@@ -112,14 +112,9 @@ void Mixer::start(const Command& c) {
     }
     const int slot = count >= int(info.limit) ? oldestSame : (freeV >= 0 ? freeV : oldest);
     if (slot < 0) return;
-    // A tonal sound moves into the band's key (the nearer way, within half an octave).
-    float pitch = c.pitch;
-    if (info.keyMidi) {
-        int d = (band_.keyRoot() - int(info.keyMidi)) % 12;
-        if (d < 0) d += 12;
-        if (d > 6) d -= 12;
-        pitch *= std::exp2(float(d) / 12.0f);
-    }
+    // A sound keeps its own pitch: the stream's and the gates' sounds are not the band's (the owner, 2026-11-28: the
+    // music-tied pitches were "kind of annoying"; until then a tonal sound moved into the band's key).
+    const float pitch = c.pitch;
     Voice& v = voices_[slot];
     v.sound = s;
     v.pos = 0;
