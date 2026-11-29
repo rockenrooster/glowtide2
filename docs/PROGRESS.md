@@ -8,7 +8,7 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
 | Part | State |
 |---|---|
 | Simulation (`src/sim`) | Done: 50 upgrades, 50 enemies (plus 5 children), 50 mountains with parts, phases and Titan scripts, 16 gate kinds (×50 and ÷20, the calculator's eight, hazards), boost orbs, the damage model, waves, bots (greedy, novice, podless, drafter), the level machine (calendar, 33 recipes), ENDLESS stages. Unit tests: 2,169 checks (with the sound's) |
-| The bake | Levels 1-100 baked again after the calculator pass (the owner: "just do balancing for the first 100 levels until we have it finalized"); 101-600 keep the earlier bake's rows and are not balanced for the new gates (see "The bake" below) |
+| The bake | All 600 levels baked to the difficulty curve (2026-11-29, build 33): 586 accepted, the rest eased by `verifyfix`; greedy wins all 600; the Titans 480, 540 and 600 are short fights until the owner decides their fix (see "All 600 levels on the difficulty curve") |
 | Renderer (`src/gfx`) | Done: HDR forward renderer (R11G11B10F), bloom pyramid, ACES composite with each world's grade, FXAA; signed-distance models meshed at start-up (creatures with per-part animation, mountains pre-broken into 40 chunks, towers, barrels, allies, gates, crystals, props); instanced meshes; shots and the flood's light map; particles; decals; beams; glass gates; a screen-space sky. Three tiers picked by a GPU probe |
 | View (`src/game/view.cpp`) | Done: every sim event becomes particles, beams, rings, numbers, camera kicks, hit-stops; the mountain cracks at 75/50/25% and falls chunk by chunk with dawn |
 | Screens and flow | Done: HOME (raised shot, PLAY, ENDLESS, ARMORY, LEVELS, update pill), LEVELS with the world strip, ARMORY (three tabs, fifty tiles each, the met thing's model turning), ENDLESS and DAILY TIDE, the draft and curses, results (stars, crown, time, tide, MVP), lose with a counter tip, PAUSE, SETTINGS (sound, music, haptics, auto-fire, reduce flashing, damage numbers, QUALITY, reset), first-meeting cards (the game at full speed under them) |
@@ -97,6 +97,33 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   all four (2,694 checks). Bake 1-100: 99 accepted; level 100 (EMBERDEEP's Fortress) keeps the row the search ended
   on: its reservoir flood melts the mountain in seconds, so no health gives greedy 0.82-1.0 T (it plays: novice 6 of 6,
   greedy at the margin 4 of 4). Novice 6 of 6 on 11, 14, 17 and the Titan 60; flow 72 of 72; ENDLESS stage 20+ 6 of 6.
+- **All 600 levels on the difficulty curve** (the owner: "you can do the full 600 level pass and release"; build 33).
+  The bake sized every level past the tutorial to its slack (two hours on four cores): 586 of 600 accepted. Of the
+  other fourteen, ten were eased by `verifyfix`, 336 and 581 already won, and the Titans 480 and 600 (with 540, which
+  came out a 4 s fight) went to `titantune` (below); `verifyfix` now eases a level until greedy wins two
+  in three both at full aim and with the level's slack missed (eased at full aim alone, a level sat where only perfect
+  play wins: 369 came out at ×0.75). `--sim verify`: 600 of 600. ENDLESS's stage scales regenerated from the new table
+  (greedy reaches stage 20 in 6 of 6 runs, 6 of 6 with one world reached, 5 of 6 with two). Novice 6 of 6 on 11, 14,
+  17, 21; 5 of 6 on the Titans 60 and 120. **Three late Titans are short fights now** (for the owner): no row gives
+  the bots a long fight they can win, so the tuner made them bursts won before their later moves (480 THE GRAND
+  ENGINE about 25 s, 540 THE STARLESS CROWN 4 s, 600 THE GLOOMHEART 12 s). 480: its cannon shells the lantern every
+  6 s (2 pips; a 2 s warning a player can step out of, the bots do not), and its gears do not silence it. 540: the
+  second phase's NULL erases every shot under ten times the lantern's power near the face; since the calculator pass
+  the stream is all small shots, so only charged comets get through, and the bots never charge. 600: its phases stack
+  (each adds a verb, as designed) and by the last one nine moves run at once (lava pools across the lane every 9 s,
+  corrupted gates, the tide, the light wall, the maw); between them the stream never comes back, at any enemy strength
+  (greedy lost with enemies 100,000 times weaker). The fix is the owner's call: greedy dodging shells and charging into
+  a NULL would let the tuner size 480 and 540 again; the finale's moves could come in turn ("a move from every world's
+  Titan in turn", CONTENT M50) instead of all at once.
+- **ENDLESS froze after stage 11** (the owner, on the web app): it was the draft. A run that has reached one world
+  drafts from that world's four upgrades, each to V: twenty ranks, gone by about stage 11 between the drafts, the
+  curse's two extra picks and the crystals' ranks; the next draft had no card and no way on. The pool now takes in the
+  next worlds' upgrades when the reached ones are at V, a draft with nothing left at all shows CONTINUE, and the flow
+  test checks a run with its upgrades at V still gets three cards (73 checks). The bots never met it (the headless
+  draft draws from every upgrade; a bot in the game drafts by itself). On the way: the sine table was read one past its
+  end when a phase rounded up to 1 (ASan), and kept off NaN; the sanitizer build now builds the game too (the allocation
+  counter stays at 0 there); `--sim stagegen --seeds N` builds ENDLESS stages for many runs (180,000 in a second, no
+  stall); `--stage N --world W` starts a run with W worlds reached, and a bot's ENDLESS run drafts by itself.
 - **Build 32: bullets' glow down again** (the owner: "the overcharge bullets were too glowy, they might need another
   glow reduction pass", on just bullets): the shots' own light (halos, streaks) a further 30% (`tune.shotGlow` 0.7 on
   top of `tune.glowStrength`), and a comet (OVERCHARGE's, COMET TRAIN's) is a heavy gold teardrop, 0.6 m, with a dim

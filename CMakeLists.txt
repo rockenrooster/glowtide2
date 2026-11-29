@@ -106,9 +106,6 @@ set(G2_LANG_FLAGS $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti> -fno-math
 
 # ---- Libraries -----------------------------------------------------------------------------------------------
 file(GLOB G2_CORE_SRC CONFIGURE_DEPENDS ${G2_ROOT}/src/core/*.cpp)
-if(G2_SANITIZE)
-  list(FILTER G2_CORE_SRC EXCLUDE REGEX "alloc_counter\\.cpp$")
-endif()
 add_library(g2_core STATIC ${G2_CORE_SRC})
 target_include_directories(g2_core PUBLIC ${G2_ROOT}/src ${G2_GEN})
 target_compile_options(g2_core PUBLIC ${G2_LANG_FLAGS} PRIVATE ${G2_WARN})

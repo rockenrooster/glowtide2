@@ -387,12 +387,16 @@ VerifyOut verifyLevel(int n, int seeds, bool fix) {
     VerifyOut v;
     World w;
     const BakedRow base = bakedRow(n);
+    // verifyfix past the tutorial eases a level onto the curve, not to the edge of perfect aim: greedy must also win two
+    // in three with the level's slack missed (the bake's line; 369 eased at full aim alone came out at x0.75, a level
+    // only perfect play wins)
+    const float slack = fix && n > 10 ? levelSlack(n) : 0.0f;
     auto tryAt = [&](float f, float fh) {
         BakedRow r = base;
         r.uScale = maxv(1e-12f, base.uScale * f);
         r.hScale = maxv(1e-12f, base.hScale * fh);
         const LevelDef d = makeLevel(n, r.seed, &r);
-        int wins = 0;
+        int wins = 0, slackWins = 0;
         float best = 1e9f;
         for (int s = 0; s < seeds; ++s) {
             RunOptions ro;
@@ -400,10 +404,14 @@ VerifyOut verifyLevel(int n, int seeds, bool fix) {
             ro.noise = u64(s);
             const RunResult res = runLevel(d, ro, &w);
             if (res.won) ++wins, best = minv(best, res.seconds);
+            if (slack > 0) {
+                ro.miss = slack;
+                slackWins += runLevel(d, ro, &w).won ? 1 : 0;
+            }
         }
         ++v.steps;
         v.wins = wins, v.runs = seeds, v.T = d.targetT, v.best = wins ? best : 0;
-        v.pass = wins * 3 >= seeds * 2;
+        v.pass = wins * 3 >= seeds * 2 && (slack <= 0 || slackWins * 3 >= seeds * 2);
         v.row = r;
         return v.pass;
     };
@@ -658,18 +666,7 @@ int cmdTitanTune(const Opt& o) {
     for (int j = 0; j < maxv(1, o.jobs); ++j) th.emplace_back(worker);
     for (auto& t : th) t.join();
     for (size_t k = 0; k < levels.size(); ++k) setBakedRow(levels[k], out[k]);
-    if (o.out) {
-        FILE* f = std::fopen(o.out, "wb");
-        if (!f) return 1;
-        std::fprintf(f, "// The bake's table (TECH_SPEC 3.8): one row a campaign level: seed, health-unit scale, mountain-health scale, flags.\n"
-                        "// Written by glowtide2_headless --sim bake (the Titans by --sim titantune).\n");
-        for (int n = 1; n <= kCampaignLevels; ++n) {
-            const BakedRow& r = bakedRow(n);
-            // nine digits: the float exactly as measured (four decimals moved levels at the edge: 337 passed, then failed)
-        std::fprintf(f, "{%uu, %.8ef, %.8ef, %u},\n", r.seed, r.uScale, r.hScale, unsigned(r.flags));
-        }
-        std::fclose(f);
-    }
+    if (o.out && !writeTable(o.out)) return 1;
     return 0;
 }
 
@@ -695,6 +692,28 @@ int cmdStageScales() {
     std::printf("};\nconstexpr float kStageU[kWorlds] = {");
     for (int w = 0; w < kWorlds; ++w) std::printf("%s%.3ff", w ? ", " : "", median(u[w], 0.5f));
     std::printf("};\n");
+    return 0;
+}
+
+// ENDLESS's stages built for many runs (the owner, 2026-11-28: the web app froze after stage 11): every seed, stage 1-30,
+// one and two worlds reached; the slowest build is reported, and a run that never returns names its seed on stderr.
+int cmdStageGen(const Opt& o) {
+    double worst = 0;
+    int worstSeed = 0, worstStage = 0, worstWorlds = 0;
+    const double t0 = nowSeconds();
+    for (int s = 1; s <= o.seeds; ++s) {
+        for (int wr = 0; wr < 2; ++wr)
+            for (int stage = 1; stage <= 30; ++stage) {
+                const double a = nowSeconds();
+                const LevelDef d = makeStage(u32(s) * 2654435761u, stage, wr);
+                const double t = nowSeconds() - a;
+                if (t > worst) worst = t, worstSeed = s, worstStage = stage, worstWorlds = wr + 1;
+                (void)d;
+            }
+        if (s % 500 == 0) std::fprintf(stderr, "[stagegen] %d seeds\n", s), std::fflush(stderr);
+    }
+    std::printf("[stagegen] %d seeds x 30 stages x 2 in %.1f s; slowest %.1f ms (seed %d stage %d worlds %d)\n", o.seeds,
+                nowSeconds() - t0, worst * 1000.0, worstSeed, worstStage, worstWorlds);
     return 0;
 }
 
@@ -861,6 +880,7 @@ int main(int argc, char** argv) {
     if (!std::strcmp(o.cmd, "verifyfix")) return cmdVerify(o, true);
     if (!std::strcmp(o.cmd, "worth")) return cmdWorth(o);
     if (!std::strcmp(o.cmd, "endless")) return cmdEndless(o);
+    if (!std::strcmp(o.cmd, "stagegen")) return cmdStageGen(o);
     if (!std::strcmp(o.cmd, "stagescales")) return cmdStageScales();
     if (!std::strcmp(o.cmd, "titantune")) return cmdTitanTune(o);
     std::fprintf(stderr, "unknown --sim %s\n", o.cmd);

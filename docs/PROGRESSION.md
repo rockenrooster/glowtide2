@@ -188,8 +188,9 @@ points." Before it: "make sure all of the levels are beatable by a perfect bot".
 - **Every level winnable.** `--sim verify` plays greedy three times on every level at full aim; a level passes when it
   wins two. `--sim verifyfix` eases one that does not: its enemy and its mountain together, ten times a step until
   greedy wins, back up by halves to the strongest that passes, then the mountain alone back up as far as greedy still
-  wins (so the fight keeps its length); it writes the table (flag 2). Levels 101-600 keep their old sizing, scaled where
-  they could not be won, until they are balanced to the curve. The formula's estimate of the stream is far off on many
+  wins (so the fight keeps its length); past the tutorial "wins" means at full aim and with the level's slack missed,
+  two in three each (eased at full aim alone, a level sat where only perfect play wins); it writes the table (flag 2).
+  All 600 levels were baked to the curve on 2026-11-29 (586 accepted, the rest eased this way). The formula's estimate of the stream is far off on many
   of them (163 had 1,500 times the enemy greedy could hold), which the balancing pass will meet.
 - Power-ups and jackpots are bonuses: the bots do not count on them, so the bake does not size the enemy for them.
 - The first ten keep every gloom at 1 HP.

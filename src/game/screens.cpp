@@ -906,6 +906,14 @@ void Game::drawDraft() {
     ui_.text(buf, L.cx(), y - L.px(10), 18, kMuted);
     ui_.text(draftsLeft_ > 1 ? "CHOOSE AN UPGRADE (1 OF 2)" : "CHOOSE AN UPGRADE", L.cx(), y + L.px(22), 24, kGold);
     ui_.text(nextLine_, L.cx(), y + L.px(52), 15, 0xFFB0A0);
+    if (offerCount_ == 0) {  // every upgrade there is at V: nothing to choose, the run goes on
+        const Rect r{L.cx() - cw * 0.5f, y + L.px(84), cw, L.px(64)};
+        if (ui_.button("CONTINUE", r, Ui::kPrimary)) {
+            feedback_.uiTap();
+            takeDraft(0);
+            return;
+        }
+    }
     for (int i = 0; i < offerCount_; ++i) {
         const int u = offers_[i];
         const Rect r{L.cx() - cw * 0.5f, y + L.px(84) + float(i) * L.px(124), cw, L.px(110)};
@@ -1295,6 +1303,18 @@ void Game::flowStep() {
             if (flowWait_ > 40) {
                 check(endless_ && screen_ == Screen::Play && world_.def.stage == 2, "the draft goes on to stage 2");
                 check(world_.rank(int(flowProduced_)) >= 1, "the drafted upgrade is on the lantern");
+                {  // a run whose reached worlds' upgrades are all at V still has cards (ENDLESS froze on an empty draft)
+                    const EndlessRun keep = save_.run;
+                    save_.run.worlds = 0;
+                    for (int u = 1; u < kUCount; ++u)
+                        if (kUpgrades[u].world <= 1) save_.run.ranks[u] = 5;
+                    const bool curse = curseDraft_;
+                    curseDraft_ = false;
+                    makeDraft();
+                    check(offerCount_ == 3, "a run with its upgrades at V still has three cards to draft");
+                    curseDraft_ = curse;
+                    save_.run = keep;
+                }
                 check(tapLabel("#PAUSE"), "a stage can pause");
                 next();
             }

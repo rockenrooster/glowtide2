@@ -154,7 +154,7 @@ bool Game::init(const Args& args, const GameEnv& env) {
         save_.run.active = true;
         save_.run.seed = args.seed >= 0 ? u32(args.seed) : 7u;
         save_.run.stage = args.stage;
-        save_.run.worlds = kWorlds - 1;
+        save_.run.worlds = args.world > 0 ? clampv(args.world - 1, 0, kWorlds - 1) : kWorlds - 1;  // --world W: W worlds reached
         enterStage(false);
     } else {
         level_ = args.level > 0 ? args.level : maxv(1, save_.level);
@@ -502,13 +502,18 @@ void Game::makeDraft() {
         offerCount_ = 0;
         return;
     }
-    // The pool: every upgrade of the worlds reached that can still rank up (blessings come from crystals only).
+    // The pool: every upgrade of the worlds reached that can still rank up (blessings come from crystals only); a run that
+    // has ranked those up draws on the next worlds' as well (the owner, 2026-11-28: ENDLESS "just freezes" after stage 11:
+    // a run of one world had all four of its upgrades at V, and the draft had no card to take).
     u8 pool[kUCount];
     int n = 0;
-    for (int u = 1; u < kUCount; ++u) {
-        const UpgradeDef& U = kUpgrades[u];
-        if (U.family == kFamBlessing || int(U.world) > r.worlds + 1 || r.ranks[u] >= 5) continue;
-        pool[n++] = u8(u);
+    for (int reach = r.worlds + 1; n < 3 && reach <= kWorlds; ++reach) {
+        n = 0;
+        for (int u = 1; u < kUCount; ++u) {
+            const UpgradeDef& U = kUpgrades[u];
+            if (U.family == kFamBlessing || int(U.world) > reach || r.ranks[u] >= 5) continue;
+            pool[n++] = u8(u);
+        }
     }
     offerCount_ = 0;
     // One card answers the next stage's enemy (GD 13): a counter of its main kind, if one is in the pool.
@@ -987,7 +992,9 @@ void Game::update(float dt, float alpha) {
     if (screen_ == Screen::Win || screen_ == Screen::Lose || screen_ == Screen::Draft) resultTime_ += dt;
     if (screen_ == Screen::Win && endless_ && resultTime_ > 2.2f) setScreen(Screen::Draft);
     // bench_play keeps playing: 3 s after the result the same level starts again.
-    if ((screen_ == Screen::Win || screen_ == Screen::Lose || screen_ == Screen::Draft) && resultTime_ > 3.0f &&
+    if (screen_ == Screen::Draft && endless_ && useBot_ && !args_.flowTest && resultTime_ > 1.0f && fadeOut_ <= 0) {  // a bot's ENDLESS run drafts by itself
+        takeDraft(0);
+    } else if ((screen_ == Screen::Win || screen_ == Screen::Lose || screen_ == Screen::Draft) && resultTime_ > 3.0f &&
         !std::strcmp(args_.scenario, "bench_play")) {
         if (screen_ == Screen::Draft) {
             takeDraft(0);

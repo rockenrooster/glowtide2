@@ -40,7 +40,10 @@ struct SineTable {
         for (int i = 0; i <= kSize; ++i) t[i] = float(std::sin(6.283185307179586 * double(i) / double(kSize)));
     }
     float at(float phase) const {
-        const float x = phase * float(kSize);
+        // kept inside the table: wrap01 rounds a tiny negative phase up to exactly 1 (one past the end, found by ASan),
+        // and a NaN must not reach the int conversion (WebAssembly may trap on it)
+        float x = phase * float(kSize);
+        x = x >= 0.0f ? (x < float(kSize) ? x : float(kSize) - 0.0005f) : 0.0f;
         const int i = int(x);
         const float f = x - float(i);
         return t[i] + (t[i + 1] - t[i]) * f;
