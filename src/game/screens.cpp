@@ -173,12 +173,13 @@ void Game::drawPlayHud() {
 
 void Game::drawHint() {
     if (hint_ < 0 || hintTime_ <= 0 || screen_ != Screen::Play) return;
+    if (cardCount_ > 0 && cards_[0].t > 0) return;  // a card holds the tip strip
     const float a = minv(1.0f, hintTime_ / 0.3f) * minv(1.0f, (3.2f - hintTime_) / 0.25f);
     const char* s = hintText(hint_);
-    const float size = layout_.px(17);
-    const float w = UiBatch::textWidth(s, size) + layout_.px(36);
-    const float y = layout_.top() + layout_.px(140);
-    uiBatch_.rect(layout_.cx(), y, w, layout_.px(40), layout_.px(20), rgba(kInk, u8(220 * a)), rgba(kGold, u8(150 * a)), layout_.px(1.5f));
+    const float size = layout_.px(14);
+    const float w = UiBatch::textWidth(s, size) + layout_.px(28);
+    const float y = hudTipY(layout_) + layout_.px(15);  // the tip strip under the HUD's top rows, slim
+    uiBatch_.rect(layout_.cx(), y, w, layout_.px(30), layout_.px(15), rgba(kInk, u8(200 * a)), rgba(kGold, u8(130 * a)), layout_.px(1.2f));
     uiBatch_.text(s, layout_.cx(), y, size, rgba(kWhite, u8(255 * a)), rgba(kInk, 0), 0, Align::Center);
 }
 
@@ -1009,7 +1010,7 @@ bool Game::setupPicture(const char* name) {
             save_.metPower = ~u64(0);
         }
         if (!std::strcmp(name, "showcase")) {
-            static const u8 kBuild[] = {kUTwinLantern, kUCannon, kUSentry, kUTesla, kURocket, kUGolem, kUKnights, kUDrones};
+            static const u8 kBuild[] = {kUTwinLantern, kUCannon, kUTungsten, kUSentry, kUTesla, kURocket, kUGolem, kUKnights, kUDrones};
             for (u8 u : kBuild) world_.grant(u);
             world_.grant(kUTwinLantern), world_.grant(kUTwinLantern);  // TWIN LANTERN III: the arms on both sides
             world_.eventCount = 0;

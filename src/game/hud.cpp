@@ -293,25 +293,27 @@ void drawHud(UiBatch& ui, const Layout& L, const HudState& s) {
     }
 }
 
+float hudTipY(const Layout& L) { return L.top() + L.px(100); }
+
 void drawCard(UiBatch& ui, const Layout& L, const char* header, const char* name, const char* line, u32 accent, float t, float life) {
-    // In from the right over 0.25 s, held, then shrinks toward the corner over the last 0.35 s.
+    // A slim banner in the tip strip under the HUD's top rows (the owner, 2026-11-28: the tips were "a little too
+    // intrusive ... put them at the very top of the screen"): down from under the bars over 0.25 s, held, then up and
+    // away over the last 0.3 s. Header and name on one line, the line under them.
     const float in = minv(1.0f, t / 0.25f);
-    const float out = clampv((life - t) / 0.35f, 0.0f, 1.0f);
-    const float e = 1.0f - (1.0f - in) * (1.0f - in);
-    const float w = minv(L.px(320), L.right() - L.left() - L.px(24)), h = L.px(104);
-    const float x1 = L.right() - L.px(12);
-    const float cx = x1 - w * 0.5f + (1.0f - e) * (w + L.px(24));
-    const float cy = float(L.h) * 0.47f - (1.0f - out) * L.px(120);
-    const float sc = 0.4f + 0.6f * out;
-    const u8 a = u8(255 * out);
-    ui.rect(cx, cy, w * sc, h * sc, L.px(18) * sc, rgba(kInk, u8(235 * out)), rgba(accent, a), L.px(2), L.px(8));
-    if (sc < 0.7f) return;
-    const float tx = cx - w * 0.5f + L.px(18);
-    ui.text(header, tx, cy - L.px(30), L.px(14), rgba(accent, a), rgba(kInk, 0), 0, Align::Left);
-    ui.text(name, tx, cy - L.px(6), L.px(22), rgba(kWhite, a), rgba(kInk, a), L.px(2), Align::Left);
+    const float out = clampv((life - t) / 0.3f, 0.0f, 1.0f);
+    const float e = (1.0f - (1.0f - in) * (1.0f - in)) * out;
+    const float w = L.right() - L.left() - L.px(24), h = L.px(58);
+    const float cx = (L.left() + L.right()) * 0.5f;
+    const float cy = hudTipY(L) + h * 0.5f - (1.0f - e) * L.px(16);
+    const u8 a = u8(255 * e);
+    ui.rect(cx, cy, w, h, L.px(14), rgba(kInk, u8(225 * e)), rgba(accent, a), L.px(1.5f), L.px(6));
+    const float tx = cx - w * 0.5f + L.px(14);
+    const float hw = UiBatch::textWidth(header, L.px(12));
+    ui.text(header, tx, cy - L.px(13), L.px(12), rgba(accent, a), rgba(kInk, 0), 0, Align::Left);
+    ui.text(name, tx + hw + L.px(10), cy - L.px(13), L.px(17), rgba(kWhite, a), rgba(kInk, a), L.px(2), Align::Left);
     char lines[2][64];
-    const int n = wrapLines(line, L.px(14), w - L.px(36), lines, 2);
-    for (int i = 0; i < n; ++i) ui.text(lines[i], tx, cy + L.px(20) + float(i) * L.px(18), L.px(14), rgba(0xD8D8F0, a), rgba(kInk, 0), 0, Align::Left);
+    const int n = wrapLines(line, L.px(12), w - L.px(28), lines, 2);
+    for (int i = 0; i < n; ++i) ui.text(lines[i], tx, cy + L.px(8) + float(i) * L.px(13), L.px(12), rgba(0xD8D8F0, a), rgba(kInk, 0), 0, Align::Left);
 }
 
 }  // namespace g2

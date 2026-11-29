@@ -20,7 +20,7 @@ layout(std140) uniform Frame {
     highp vec4 uSkyGlow;     // rgb the sun's halo, w its size
     highp vec4 uWorld;       // x world 0-9, y weather kind, z cloud cover, w reduce flashing
     highp vec4 uLaneA;       // rgb lane stone, w tile size
-    highp vec4 uLaneB;       // rgb lane lines and edges
+    highp vec4 uLaneB;       // rgb lane lines and edges, w the glow (tune.glowStrength: light passes, effects, ribbons)
     highp vec4 uLaneC;       // rgb inlay glow, w its strength
     highp vec4 uShake;       // xyz the shake's offset (view), w a flash over the whole scene
 };

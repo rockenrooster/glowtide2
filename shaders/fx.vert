@@ -31,6 +31,8 @@ void main() {
         off = side * corner.x * size * 0.3 + dir * corner.y * size * (1.0 + sp * 0.07);
     } else if (kind == 4) {
         off = vec3(corner.x, 0.0, corner.y) * size;
+    } else if (kind == 7) {  // a ring facing the camera (a ripple on a gate's glass)
+        off = right * corner.x * size + up * corner.y * size;
     } else {
         off = right * corner.x * size + up * corner.y * size;
     }

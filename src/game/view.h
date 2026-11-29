@@ -113,6 +113,7 @@ private:
     int beamHead_ = 0;
     float gateFlash_[sim::kMaxGates] = {};
     float gatePopT_[sim::kMaxGates] = {};  // when a calculator gate last showed a shot's new power
+    float gateRippleT_[sim::kMaxGates] = {};  // when a gate last rippled with a pass
     float formulaPopT_[sim::kMaxFormulas] = {};  // when a formula row last flared
     float enemyFlash_[sim::kMaxEnemies] = {};
     float towerRise_[sim::kMaxTowers] = {};

@@ -97,6 +97,17 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   all four (2,694 checks). Bake 1-100: 99 accepted; level 100 (EMBERDEEP's Fortress) keeps the row the search ended
   on: its reservoir flood melts the mountain in seconds, so no health gives greedy 0.82-1.0 T (it plays: novice 6 of 6,
   greedy at the margin 4 of 4). Novice 6 of 6 on 11, 14, 17 and the Titan 60; flow 72 of 72; ENDLESS stage 20+ 6 of 6.
+- **Build 31, the owner's notes on build 30.** The glow 30% down everywhere (`tune.glowStrength` 0.7: bloom, the
+  shots' light, effects, ribbons, the flood's light on the lane; "I think we need to blanket lower the glow by 30%").
+  TUNGSTEN's darts are steel flechettes (a pointed nose, fins, a cold highlight, a white-hot tip, only a thin tracer
+  for light; "too much glow ... not very visible ... needs to show that they are hard armor piercing bullets"). Every
+  pass through a gate shows ("need more visual feedback on bullets pass through gates"): the glass flashes, a ripple of
+  the gate's colour spreads from where the stream crosses (a new camera-facing ring), its sparks fly up the lane. The
+  hints and first-meeting cards sit in a slim strip under the HUD's top rows ("too intrusive ... put them at the very
+  top of the screen"): the card a full-width banner. ENDLESS's armour and speed curses, and the TOTEM GROVE's totems,
+  never touched an enemy (their bonuses were set and nothing read them; the mountain zeroed the curses every tick):
+  now armour is added on every hit and speed to every enemy. `--sim endless --worlds N` plays a run that has reached N
+  worlds (the owner's runs: one or two; greedy reaches stages 25-41).
 - **Version 0.9.0** (the owner: "we aren't ready for release yet … I just meant for a 1.0 release"): the builds go
   out as ever, labelled 0.9.0 until the owner calls a 1.0.
 - **The difficulty curve** (PROGRESSION 6; the owner: past the tutorial a level should be "only beatable while missing

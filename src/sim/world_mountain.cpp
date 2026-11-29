@@ -165,8 +165,8 @@ void World::mountainTick(float dt) {
     if (m.form == 0) return;
     const float t = time();
     const float face = m.faceZ;
-    enemyArmorBonus = 0;
-    enemySpeedBonus = 1;
+    enemyArmorBonus = runArmor;
+    enemySpeedBonus = runSpeed;
     enemyRegenBonus = 0;
     waveEliteBonus = 0;
     m.gearOffset = 0;

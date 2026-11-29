@@ -3,7 +3,8 @@
 // lane's bubbles are cards of their own. Two passes: the solid bodies (written to depth), then their light.
 layout(location = 0) in vec4 iPos;   // x y z, size (m)
 layout(location = 1) in vec4 iCol;   // rgb (linear, > 1 glows), pop (0.3 .. 1.15 at birth, else 1)
-layout(location = 2) in vec4 iVel;   // vx, seed (0..1), vz (m/s), kind (0 wisp, 1 ball, 2 dart, 3 star, 4 spark, 5 bubble)
+layout(location = 2) in vec4 iVel;   // vx, seed (0..1), vz (m/s), kind (0 wisp, 1 ball, 2 dart, 3 star, 4 spark, 5 bubble,
+                                     // 6 a steel flechette: TUNGSTEN)
 uniform int uPass;                    // 0 the bodies, 1 the light (halo, streak)
 out highp vec2 vQ;
 out vec4 vCol;
@@ -28,7 +29,7 @@ void main() {
         vec2 local = vec2(mix(-1.4, 1.4, c.x), mix(-vTail, 2.15, c.y));
         wp = P + uCamRight.xyz * (local.x * r) + uCamUp.xyz * (local.y * r);
         vQ = local;
-    } else if (kind > 4.5) {
+    } else if (kind > 4.5 && kind < 5.5) {
         vec2 local = c * 2.0 - 1.0;
         wp = P + uCamRight.xyz * (local.x * r) + uCamUp.xyz * (local.y * r);
         vQ = local;
@@ -40,7 +41,7 @@ void main() {
         vec3 dir = sp > 0.01 ? v / sp : uCamUp.xyz;
         vec3 side = normalize(cross(dir, normalize(uCamPos.xyz - P)) + vec3(1e-4));
         float grow = uPass == 1 ? 2.2 : 1.0;
-        float stretch = 1.0 + min(sp * 0.05, 1.6) * (kind > 1.5 && kind < 2.5 ? 1.0 : 0.35);
+        float stretch = 1.0 + min(sp * 0.05, 1.6) * ((kind > 1.5 && kind < 2.5) || kind > 5.5 ? 1.0 : 0.35);
         wp = P + side * corner.x * r * grow + dir * corner.y * r * grow * stretch;
         vQ = corner * grow;
     }

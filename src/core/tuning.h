@@ -81,7 +81,7 @@
     X(bruteLineEvery, 4.0f)     /* Brute line: a brute this often, with half the flow */                             \
     X(packEvery, 6.0f)          /* Runner packs: a pack this often */                                                \
     /* ---- art and feel ---- */                                                                                     \
-    X(glowStrength, 1.0f)                                                                                            \
+    X(glowStrength, 0.7f)                                                                                            \
     X(glowUnit, 0.34f)          /* alpha of a unit's disc in the glow buffer */                                      \
     X(glowUnitSize, 1.7f)       /* radii */                                                                          \
     X(lightUnit, 0.13f)         /* alpha of a unit's disc in the light map */                                        \

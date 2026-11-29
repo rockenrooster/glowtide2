@@ -410,8 +410,10 @@ public:
     u32 staticHits = 0;              // STATIC: every Nth hit of the stream sparks
     bool goldArmed = false;          // GOLDEN TOUCH: the next gate the stream passes turns gold
     float fireSlowUntil = 0;         // a frost spitter's glob hit the lantern
-    i64 enemyArmorBonus = 0;         // totems (x P already)
-    float enemySpeedBonus = 1;       // totems
+    i64 enemyArmorBonus = 0;         // totems and ENDLESS's curse (x P already): added to every enemy's armour on a hit
+    float enemySpeedBonus = 1;       // totems and ENDLESS's curse: every enemy's speed
+    i64 runArmor = 0;                // ENDLESS's curses for the stage (the game sets them after init; the mountain's tick
+    float runSpeed = 1;              // starts the bonuses from them each tick, the totems on top)
     float enemyRegenBonus = 0;       // totems: a share a second
     u8 waveEliteBonus = 0;           // the Throne of Ash
     // the enemy's side

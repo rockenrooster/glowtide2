@@ -66,6 +66,7 @@ struct HudState {
 // The pause button's touch rectangle (48 dp), the tray's chip `i`, the tide counter.
 Rect hudPauseRect(const Layout& L);
 Rect hudPulseRect(const Layout& L);  // PULSE's button, over the tide on the left
+float hudTipY(const Layout& L);  // the top of the tip strip under the HUD's top rows (hints, first-meeting cards)
 Rect hudChargeRect(const Layout& L);  // OVERCHARGE's CHARGE button (held), over PULSE's
 Rect hudTrayChip(const Layout& L, int i);
 Rect hudTideRect(const Layout& L, long long tide);

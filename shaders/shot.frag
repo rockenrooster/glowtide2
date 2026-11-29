@@ -61,11 +61,34 @@ void main() {
             }
             float a = halo + streak;
             if (a < 0.004) discard;
-            oColor = sceneOut(col * a, 1.0);
+            oColor = sceneOut(col * a * uLaneB.w, 1.0);
         }
         return;
     }
     float r = length(p);
+    if (vKind > 5.5) {
+        // TUNGSTEN (the owner, 2026-11-28: "too much glow ... not very visible at all ... needs to show that they are hard
+        // armor piercing bullets"): a steel flechette, nose up the lane (+y), tail fins, a cold metal highlight down its
+        // length and a white-hot tip; its light only a thin tracer behind and a spark at the tip, no halo
+        if (uPass == 0) {
+            float y = p.y, ax = abs(p.x);
+            float halfW = y > 0.3 ? 0.28 * (1.0 - (y - 0.3) / 0.65) : 0.28;  // the body, its nose drawn to a point
+            if (y < -0.5) halfW = max(halfW * 0.75, 0.55 * (-0.5 - y) / 0.5);  // the fins, flaring to the tail
+            if (y > 0.95 || y < -1.0 || ax > halfW) discard;
+            float across = p.x / max(halfW, 0.05);
+            vec3 c = col * (0.55 + 0.45 * (1.0 - across * across));                     // round steel
+            c += vec3(1.6, 1.65, 1.8) * (1.0 - smoothstep(0.0, 0.25, abs(across + 0.35))) * 0.8;  // the highlight
+            c = mix(c, vec3(3.2, 2.4, 1.4), smoothstep(0.62, 0.9, y));               // the white-hot nose
+            oColor = sceneOut(c, 1.0);
+        } else {
+            float tracer = (1.0 - smoothstep(0.03, 0.09, abs(p.x))) * smoothstep(-2.2, -0.9, p.y) * (1.0 - smoothstep(-0.9, -0.5, p.y));
+            float tip = exp(-length(p - vec2(0.0, 0.95)) * 7.0) * 0.8;
+            float a = tracer * 0.55 + tip;
+            if (a < 0.004) discard;
+            oColor = sceneOut(vec3(1.0, 0.95, 0.85) * a * uLaneB.w, 1.0);
+        }
+        return;
+    }
     if (vKind > 4.5) {  // a bubble: a soft disc, rim brighter (light pass only)
         if (uPass == 0 || r > 1.0) discard;
         float rim = smoothstep(0.7, 0.98, r) * (1.0 - smoothstep(0.98, 1.0, r));
@@ -85,6 +108,6 @@ void main() {
         float halo = r > 0.5 ? exp(-(r - 0.5) * 3.0) * 0.6 : 0.0;
         if (vKind > 2.5 && vKind < 3.5) halo += smoothstep(0.1, 0.0, abs(p.x * p.y)) * (1.0 - smoothstep(0.0, 2.2, r)) * 2.0;
         if (halo < 0.004) discard;
-        oColor = sceneOut(col * halo, 1.0);
+        oColor = sceneOut(col * halo * uLaneB.w, 1.0);
     }
 }

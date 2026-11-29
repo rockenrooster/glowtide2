@@ -28,7 +28,7 @@ void shotLook(int kind, V3 flood, V3& col, float& size, float& shape) {
     shape = 0;
     switch (kind) {
         case kUCannon: col = {2.0f, 0.9f, 0.3f}, size = 0.42f, shape = 1; break;
-        case kUTungsten: col = {1.2f, 1.6f, 2.2f}, size = 0.2f, shape = 2; break;
+        case kUTungsten: col = {0.5f, 0.53f, 0.6f}, size = 0.36f, shape = 6; break;  // steel, not light (shot.frag)
         case kUFrostLance: col = {0.6f, 1.6f, 2.4f}, size = 0.24f, shape = 2; break;
         case kUScatter: col = {2.0f, 1.6f, 0.6f}, size = 0.14f, shape = 4; break;
         case kUAcid: col = {0.8f, 2.2f, 0.4f}, size = 0.26f, shape = 1; break;
@@ -219,6 +219,7 @@ void View::reset(const World& w, const Layout& L, int tier) {
     follow_ = 0;
     upgradePunch_ = 0;
     for (float& p : gatePopT_) p = -1.0f;
+    for (float& p : gateRippleT_) p = -1.0f;
     for (float& p : formulaPopT_) p = -1.0f;
 }
 
@@ -332,14 +333,20 @@ void View::onTick(const World& w) {
                 if (e.a == kUCannon || e.a == kUMortar) spawn({w.launcherX, 1.5f, 1.2f}, {rr(-0.4f, 0.4f), 1.2f, 1.0f}, {0.5f, 0.45f, 0.45f}, 0.6f, 0.35f, 2, 0.9f, 1.8f, 1.5f);
                 break;
             case kEvGatePass: {
-                // A thin stream barely lights the glass; a flood through it flares (steady state: 0.03 a shot a tick vs 4/s).
-                if (e.a >= 0 && e.a < kMaxGates) gateFlash_[e.a] = minv(1.0f, gateFlash_[e.a] + 0.03f * float(e.b));
+                // Every pass shows (the owner, 2026-11-28: "need more visual feedback on bullets pass through gates"): the
+                // glass flashes, a ripple of the gate's colour spreads from where the stream crosses and its sparks fly up
+                // the lane; a flood through it rings the lane as well.
+                if (e.a < 0 || e.a >= w.def.gateCount) break;
+                gateFlash_[e.a] = minv(1.0f, gateFlash_[e.a] + 0.1f + 0.03f * float(e.b));
+                const V3 gc = lin(rgb(gateColor(w.gateKindNow(e.a)))) * 2.2f;
                 const bool big = e.v >= 20;
-                if (big || (w.tickCount % 3) == 0) {
-                    burst({e.x, 0.9f, e.z}, big ? 14 : 4, lin(rgb(0x60F0FF)) * 2.0f, big ? 6.0f : 3.0f, 0.18f, 0, 0.5f, 0.3f);
+                if (t_ - gateRippleT_[e.a] > 0.12f) {
+                    gateRippleT_[e.a] = t_;
+                    spawn({e.x, 0.95f, e.z}, {0, 0, 0}, gc, 1, 0.45f, 7, 0.35f, 2.4f);
+                    burst({e.x, 0.95f, e.z + 0.1f}, big ? 12 : 5, gc, big ? 6.0f : 3.5f, 0.16f, 1, 0.45f, 0.4f);
                 }
                 if (big && (w.tickCount % 12) == 0) {
-                    spawn({e.x, 0.05f, e.z}, {0, 0, 0}, lin(rgb(0x60F0FF)) * 2.0f, 1, 2.6f, 4, 0.45f, 0.8f);
+                    spawn({e.x, 0.05f, e.z}, {0, 0, 0}, gc, 1, 2.6f, 4, 0.45f, 0.8f);
                     kick(0.05f);
                 }
                 break;
@@ -759,7 +766,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
     fu.skyAmb = V4(lerp(look.skyAmb, V3{0.7f, 0.62f, 0.5f}, dawnK * 0.6f), 0);
     fu.groundAmb = V4(look.groundAmb, 0);
     fu.fog = V4(lerp(look.fog, V3{0.95f, 0.75f, 0.55f}, dawnK * 0.5f), look.fogDensity);
-    fu.lane = V4(kHW, len, 1.3f, face);
+    fu.lane = V4(kHW, len, 1.3f * tune.glowStrength, face);
     fu.flood = V4(lin(look.flood) * 1.0f, 1.0f / (len + 4.0f));
     fu.gloomGlow = V4(look.gloom, 0);
     fu.skyTop = V4(lerp(look.skyTop, V3{0.35f, 0.45f, 0.75f}, dawnK * 0.6f), 0);
@@ -767,7 +774,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
     fu.skyGlow = V4(look.skyGlow * (1.0f + dawnK), look.glowSize);
     fu.world = V4(float(wi), float(look.weather), look.cloud, reduceFlashing ? 1.0f : 0.0f);
     fu.laneA = V4(look.laneA, look.tile);
-    fu.laneB = V4(look.laneB, 0);
+    fu.laneB = V4(look.laneB, tune.glowStrength);  // w: the glow (the owner, 2026-11-28: all of it 30% down)
     fu.laneC = V4(look.laneC, look.inlay);
     fu.shake = V4(0, 0, 0, sceneFlash * (reduceFlashing ? 0.5f : 1.0f));
     fd.sun = V4(0.5f - 0.2f * sd.x, 0.86f, look.glowSize, look.stars);  // behind the mountain
@@ -1240,7 +1247,7 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
     // ---- the composite: the world's grade, the dawn
     CompositeParams& cp = fd.comp;
     cp.exposure = look.exposure * (1.0f + 0.1f * dawnK);
-    cp.bloomStrength = look.bloom;
+    cp.bloomStrength = look.bloom * tune.glowStrength;
     cp.saturation = look.saturation;
     cp.contrast = look.contrast;
     cp.shadowTint = look.shadowTint;

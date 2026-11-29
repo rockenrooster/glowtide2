@@ -1,4 +1,5 @@
-// kinds: 0 glow, 1 spark, 2 smoke (alpha, its own pass), 3 shard, 4 ring on the lane, 5 motes, 6 debris
+// kinds: 0 glow, 1 spark, 2 smoke (alpha, its own pass), 3 shard, 4 ring on the lane, 5 motes, 6 debris, 7 ring facing
+// the camera (a ripple on a gate's glass)
 in highp vec2 vQ;
 in vec4 vCol;
 in float vKind;
@@ -9,7 +10,7 @@ void main() {
     float r = length(vQ);
     float fade = 1.0 - vAge;
     float a;
-    if (kind == 4) {
+    if (kind == 4 || kind == 7) {
         float rr = 0.8 + 0.12 * vAge;
         a = smoothstep(0.14, 0.0, abs(r - rr)) * fade;
     } else if (kind == 3 || kind == 6) {
@@ -24,5 +25,5 @@ void main() {
         a = a * a * fade;
     }
     if (r > 1.0) discard;
-    oColor = sceneOut(vCol.rgb * a * vCol.a * 2.0, 1.0);
+    oColor = sceneOut(vCol.rgb * a * vCol.a * 2.0 * uLaneB.w, 1.0);
 }

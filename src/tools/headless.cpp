@@ -37,6 +37,7 @@ struct Opt {
     u64 seed = 1;
     float seconds = 0;  // render-audio
     int world = 1;
+    int worlds = 0;  // endless, trace --endless: the worlds the run has reached (1-10; 0: all, as DAILY)
     bool boss = false;
 };
 
@@ -71,6 +72,7 @@ bool parse(int argc, char** argv, Opt& o) {
         else if (!std::strcmp(k, "--h")) o.h = float(std::atof(take()));
         else if (!std::strcmp(k, "--seconds")) o.seconds = float(std::atof(take()));
         else if (!std::strcmp(k, "--world")) o.world = std::atoi(take());
+        else if (!std::strcmp(k, "--worlds")) o.worlds = std::atoi(take());
         else if (!std::strcmp(k, "--boss")) o.boss = true;
         else if (!std::strcmp(k, "--bot")) {
             o.bot = botByName(take());
@@ -705,7 +707,7 @@ int cmdEndless(const Opt& o) {
         for (; stage <= 80; ++stage) {
             std::fprintf(stderr, "[endless] seed %d stage %d\n", s, stage);
             std::fflush(stderr);
-            LevelDef d = makeStage(o.seed * 1000 + u64(s), stage, kWorlds - 1);
+            LevelDef d = makeStage(o.seed * 1000 + u64(s), stage, o.worlds > 0 ? clampv(o.worlds - 1, 0, kWorlds - 1) : kWorlds - 1);
             std::fprintf(stderr, "  made: world %d mountain %d kind %d P %lld U %lld H %lld\n", d.world + 1, d.mountain, d.kind,
                          (long long)d.P, (long long)d.U, (long long)d.H);
             std::fflush(stderr);
@@ -777,7 +779,7 @@ int main(int argc, char** argv) {
     if (!std::strcmp(o.cmd, "trace")) {
         // A second a line: what the bot does and what the lane holds (tuning a level).
         BakedRow row{0, o.u > 0 ? o.u : 1.0f, o.h > 0 ? o.h : 1.0f, 0};
-        const LevelDef d = o.endless ? makeStage(o.seed, o.stage, kWorlds - 1) : (o.u > 0 || o.h > 0) ? makeLevel(o.level, 0, &row) : makeLevel(o.level);
+        const LevelDef d = o.endless ? makeStage(o.seed, o.stage, o.worlds > 0 ? clampv(o.worlds - 1, 0, kWorlds - 1) : kWorlds - 1) : (o.u > 0 || o.h > 0) ? makeLevel(o.level, 0, &row) : makeLevel(o.level);
         describe(d);
         World w;
         w.init(d, o.seed);

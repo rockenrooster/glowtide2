@@ -306,8 +306,11 @@ void Game::applyRun() {
         for (int k = 0; k < r.ranks[u]; ++k) world_.grant(u);
     world_.core = clampv(r.core, 1, world_.coreMax);
     lastCore_ = world_.core;
-    for (int k = 0; k < r.curses[kCurseArmor]; ++k) world_.enemyArmorBonus += world_.def.P;
-    for (int k = 0; k < r.curses[kCurseSwift]; ++k) world_.enemySpeedBonus *= 1.15f;
+    // the curses that change the enemy hold for the whole stage (the mountain's tick starts its bonuses from them)
+    world_.runArmor = i64(r.curses[kCurseArmor]) * maxv<i64>(1, world_.def.P);
+    world_.runSpeed = 1.0f;
+    for (int k = 0; k < r.curses[kCurseSwift]; ++k) world_.runSpeed *= 1.15f;
+    world_.enemyArmorBonus = world_.runArmor, world_.enemySpeedBonus = world_.runSpeed;
     world_.eventCount = 0;  // the build arrives silently
     trayCount_ = 0;
     for (int u = 1; u < kUCount; ++u)

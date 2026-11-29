@@ -250,6 +250,7 @@ void World::init(const LevelDef& d, u64 noiseSeed) {
     bank = 0;
     charging = false;
     missAcc = 0;
+    runArmor = 0, runSpeed = 1, enemyArmorBonus = 0, enemySpeedBonus = 1;  // ENDLESS sets its curses after init
     rng_.reseed(def.seed ^ hash64(noiseSeed + 0x51ED27u), 0x2545F4914F6CDD1DULL);
     for (int g = 0; g < def.gateCount; ++g) {
         const Gate& G = def.gates[g];
@@ -509,7 +510,7 @@ i64 World::applyMath(int kind, int g, i64 x) const {
 }
 
 float World::enemySpeedFactor() const {
-    float f = pw(kPwSlow) ? 0.35f : 1.0f;  // SLOW-MO
+    float f = (pw(kPwSlow) ? 0.35f : 1.0f) * enemySpeedBonus;  // SLOW-MO; totems, ENDLESS's curse
     for (int k = 0; k < m.moveCount; ++k) {
         const ActiveMove& A = m.moves[k];
         switch (A.def.type) {
@@ -1456,8 +1457,8 @@ i64 World::hitEnemy(int i, i64 power, u32 sflags, int upg, float fromX, float fr
             return power;
         }
     }
-    i64 armor = e.armor[i];
-    if ((tr & kTFrontArmor) && !front) armor = 0;
+    i64 armor = e.armor[i] + enemyArmorBonus;
+    if ((tr & kTFrontArmor) && !front) armor = enemyArmorBonus;
     i64 eff = power;
     bool glance = false;
     if (armor > 0 && !(sflags & kSfPierceArmor)) {
@@ -1517,7 +1518,8 @@ void World::damageEnemy(int i, i64 dmg, int upg, bool pierceArmor) {
     if (i < 0 || e.hp[i] <= 0 || dmg <= 0) return;
     const u32 tr = kEnemies[e.kind[i]].traits;
     if (tr & kTNull) dmg = 1;
-    if (!pierceArmor && e.armor[i] > 0) dmg = dmg <= e.armor[i] ? (dmg + 3) / 4 : dmg - e.armor[i];  // a glance, as hitEnemy
+    const i64 armor = e.armor[i] + enemyArmorBonus;
+    if (!pierceArmor && armor > 0) dmg = dmg <= armor ? (dmg + 3) / 4 : dmg - armor;  // a glance, as hitEnemy
     i64* hpp = &e.hp[i];
     if ((tr & kTHeads) && e.hp[i] <= 0) hpp = e.hp2[i] > 0 ? &e.hp2[i] : &e.hp3[i];
     const i64 d = minv(dmg, *hpp);
