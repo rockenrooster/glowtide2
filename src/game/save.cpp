@@ -25,6 +25,7 @@ bool SaveData::met(int kind, int id) const {
         case 2: return (metUpgrade >> id) & 1u;
         case 3: return (metMountain >> id) & 1u;
         case 4: return id < 32 && ((metGate >> id) & 1u);
+        case 5: return (metPower >> id) & 1u;
         default: return false;
     }
 }
@@ -36,6 +37,7 @@ void SaveData::meet(int kind, int id) {
         case 2: metUpgrade |= u64(1) << id; break;
         case 3: metMountain |= u64(1) << id; break;
         case 4: if (id < 32) metGate |= 1u << id; break;
+        case 5: metPower |= u64(1) << id; break;
         default: break;
     }
 }
@@ -138,7 +140,8 @@ bool loadSave(const char* path, SaveData& out) {
             u64 g = 0;
             hex(g);
             s.metGate = u32(g);
-        } else if (!std::strcmp(k, "endless_best")) num(0, 1000000, s.endlessBest);
+        } else if (!std::strcmp(k, "met_power")) hex(s.metPower);
+        else if (!std::strcmp(k, "endless_best")) num(0, 1000000, s.endlessBest);
         else if (!std::strcmp(k, "endless_damage")) big(s.endlessBestDamage);
         else if (!std::strcmp(k, "endless_build")) ok = ok && undigits(v, s.endlessBestBuild, sim::kUCount, 5);
         else if (!std::strncmp(k, "daily", 5) && k[5] >= '0' && k[5] <= '9') {
@@ -187,10 +190,10 @@ bool writeSave(const char* path, const SaveData& s) {
     std::fprintf(f,
                  "version=%d\nlevel=%d\nreached=%d\nstars=%s\nsound=%d\nmusic=%d\nhaptics=%d\nautofire=%d\nreduce_flashing=%d\n"
                  "damage_numbers=%d\nquality=%d\nrefresh60=%d\nhints=%u\nmet_enemy=%llx\nmet_upgrade=%llx\nmet_mountain=%llx\nmet_gate=%x\n"
-                 "endless_best=%d\nendless_damage=%lld\nendless_build=%s\n",
+                 "met_power=%llx\nendless_best=%d\nendless_damage=%lld\nendless_build=%s\n",
                  s.version, s.level, s.reached, stars, s.sound, s.music, s.haptics, s.autoFire, s.reduceFlashing, s.damageNumbers,
                  s.quality, s.refresh60, s.hints, (unsigned long long)s.metEnemy, (unsigned long long)s.metUpgrade,
-                 (unsigned long long)s.metMountain, s.metGate, s.endlessBest, s.endlessBestDamage, build);
+                 (unsigned long long)s.metMountain, s.metGate, (unsigned long long)s.metPower, s.endlessBest, s.endlessBestDamage, build);
     for (int i = 0; i < 14; ++i)
         if (s.dailyDate[i]) std::fprintf(f, "daily%d=%d,%d\n", i, s.dailyDate[i], s.dailyBest[i]);
     // Empty digit rows are written as "0" so the reader's pattern always has something to match.

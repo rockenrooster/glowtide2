@@ -550,6 +550,18 @@ void View::onTick(const World& w) {
                 spawn({w.launcherX, 0.05f, 0.3f}, {0, 0, 0}, {2.4f, 2.0f, 0.7f}, 1, 3.5f, 4, 0.6f, 0.4f);
                 burst({w.launcherX, 1.3f, 0.3f}, 24, {2.4f, 2.0f, 0.8f}, 4.0f, 0.15f, 0, 0.7f, 1.0f);
                 break;
+            case kEvPowerUp: {  // a power-up taken: its colour bursts from the lantern
+                const V3 c = lin(rgb(kPowerUpDefs[clampv(e.a, 1, kPowerUps - 1)].color)) * 2.2f;
+                upgradePunch_ = 1;
+                spawn({w.launcherX, 0.05f, 0.3f}, {0, 0, 0}, c, 1, 3.0f, 4, 0.5f, 0.5f);
+                burst({w.launcherX, 1.3f, 0.4f}, 36, c, 6.0f, 0.18f, 0, 0.7f, 1.0f);
+                kick(0.25f);
+                break;
+            }
+            case kEvNova:  // NOVA's ring round the lantern
+                spawn({e.x, 0.06f, e.z}, {0, 0, 0}, {2.4f, 2.3f, 2.0f}, 1, 1.0f, 4, 0.45f, 8.0f);
+                burst({e.x, 0.8f, e.z}, 20, {2.4f, 2.2f, 1.8f}, 7.0f, 0.15f, 0, 0.4f);
+                break;
             case kEvTowerFire: {
                 Beam& b = beams_[beamHead_];
                 beamHead_ = (beamHead_ + 1) % 96;
@@ -866,7 +878,10 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         if (w.geodeState[g] != 1) continue;
         const Geode& G = w.def.geodes[g];
         const float bob = 0.6f + 0.15f * std::sin(t_ * 2.0f + float(g));
-        put(geode_[clampv(int(G.kind), 0, 6)], kProgStatic, {w.geodeX[g], bob, w.geodeZ[g]}, t_ * 0.7f + float(g), one * (G.radius / 0.9f), 0, one, 1.3f);
+        const bool orb = G.kind == kGeodeBoost && G.power;  // a power-up's orb glows its own colour, pulsing
+        const V3 tint = orb ? lin(rgb(kPowerUpDefs[G.power].color)) * 1.4f : one;
+        const float pulse = orb ? 1.6f + 0.5f * std::sin(t_ * 6.0f + float(g)) : 1.3f;
+        put(geode_[clampv(int(G.kind), 0, 6)], kProgStatic, {w.geodeX[g], bob, w.geodeZ[g]}, t_ * 0.7f + float(g), one * (G.radius / 0.9f), 0, tint, pulse);
         if (w.geodeShield[g] > 0) put(barrier_, kProgStatic, {w.geodeX[g], 0, w.geodeZ[g] - tune.plateGap}, 0, {tune.plateWidth, 0.8f, 0.6f}, 0, {0.8f, 0.9f, 1.2f}, 1.5f);
         shadow(w.geodeX[g], w.geodeZ[g], 0.8f, 0.4f);
     }
@@ -1241,12 +1256,22 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         if (w.geodeState[g] != 1) continue;
         formatShort(w.geodeShield[g] > 0 ? w.geodeShield[g] : w.geodeHp[g], buf, sizeof buf);
         label({w.geodeX[g], 1.9f, w.geodeZ[g]}, buf, w.geodeShield[g] > 0 ? 0xA0D8FF : 0xFFFFFF, base * 0.9f);
-        if (w.def.geodes[g].kind == kGeodeBoost) {  // a boost orb: its upgrade for a while
-            std::snprintf(buf, sizeof buf, "%s %dS", kUpgrades[w.def.geodes[g].upgrade].name, int(kBoostSeconds));
-            label({w.geodeX[g], 2.6f, w.geodeZ[g]}, buf, 0x90FFE0, base * 0.65f);
+        if (w.def.geodes[g].kind == kGeodeBoost && w.def.geodes[g].power) {  // a power-up's orb: its name and seconds
+            const PowerUpDef& P = kPowerUpDefs[w.def.geodes[g].power];
+            if (P.seconds) std::snprintf(buf, sizeof buf, "%s %dS", P.name, int(P.seconds));
+            else std::snprintf(buf, sizeof buf, "%s", P.name);
+            label({w.geodeX[g], 2.6f, w.geodeZ[g]}, buf, (P.color >> 1 & 0x7F7F7F) + 0x808080, base * 0.7f);
         } else {
             label({w.geodeX[g], 2.6f, w.geodeZ[g]}, kUpgrades[w.def.geodes[g].upgrade].name, 0xFFE070, base * 0.65f);
         }
+    }
+    // the power-ups running: their names over the lantern, counting their seconds down
+    for (int p = 1, row = 0; p < kPowerUps && row < 3; ++p) {
+        const PowerUpDef& P = kPowerUpDefs[p];
+        const i32 until = P.upgrade ? (w.ranks[P.upgrade] ? 0 : w.boostUntil[P.upgrade]) : w.pwUntil[p];
+        if (!P.seconds || until <= w.tickCount) continue;
+        std::snprintf(buf, sizeof buf, "%s %d", P.name, (until - w.tickCount + 59) / 60);
+        label({w.launcherX, 2.5f + 0.6f * float(row++), 0.9f}, buf, (P.color >> 1 & 0x7F7F7F) + 0x808080, base * 0.75f);
     }
     for (int r = 0; r < w.def.ringCount; ++r) {
         if (w.ringState[r] != 1) continue;

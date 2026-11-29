@@ -361,6 +361,8 @@ void Game::startPlaying() {
         const int k = d.gates[g].kind;
         if (k != kGMul && !save_.met(4, k)) pushCard(4, k);
     }
+    for (int k = 0; k < d.geodeCount; ++k)  // a power-up new to the player, before its orb comes
+        if (d.geodes[k].kind == kGeodeBoost && d.geodes[k].power && !save_.met(5, d.geodes[k].power)) pushCard(5, d.geodes[k].power);
 }
 
 void Game::finishLevel(bool won) {
@@ -840,13 +842,16 @@ void Game::tick() {
                     }
                 break;
             }
+            case kEvPowerUp: {  // a power-up broken: its name and seconds, what it does (not kept in the tray)
+                const int p = clampv(ev.a, 1, kPowerUps - 1);
+                if (ev.v > 0) std::snprintf(b, sizeof b, "+%s %dS", kPowerUpDefs[p].name, int(ev.v));
+                else std::snprintf(b, sizeof b, "+%s", kPowerUpDefs[p].name);
+                pushBanner(b, kPowerUpDefs[p].color, kPowerUpDefs[p].line);
+                pushCard(5, p);
+                break;
+            }
             case kEvUpgrade: {
                 const int u = clampv(ev.a, 1, kUCount - 1);
-                if (ev.v > 0) {  // a boost orb: the upgrade for a few seconds, not kept in the tray
-                    std::snprintf(b, sizeof b, "+%s %dS", kUpgrades[u].name, int(ev.v));
-                    pushBanner(b, kAqua, upgradeShort(u));
-                    break;
-                }
                 if (kUpgrades[u].family != kFamBlessing) {
                     bool have = false;
                     for (int t = 0; t < trayCount_; ++t) have = have || trayOrder_[t] == u;

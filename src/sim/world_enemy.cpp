@@ -508,7 +508,7 @@ void World::enemiesThink(float dt) {
 
 void World::enemiesMove(float dt) {
     const float worldF = enemySpeedFactor();
-    const float homeStep = tune.homing * dt;
+    const float homeStep = tune.homing * (pw(kPwMagnet) ? 4.0f : 1.0f) * dt;  // MAGNET: the swarm drifts into the line
     for (int i = 0; i < e.n; ++i) {
         e.xp[i] = e.x[i];
         e.zp[i] = e.z[i];

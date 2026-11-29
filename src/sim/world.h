@@ -147,6 +147,7 @@ struct Tower {
     float cool = 0;
     float angle = 0;   // a lighthouse's sweep, a laser's ramp
     float rebuild = 0;
+    float life = 0;    // a power-up's tower: seconds left (0: it stays)
     i16 target = -1;
 };
 
@@ -231,6 +232,8 @@ enum EventType : u8 {
     kEvRingCharge,    // a = ring, v = charge added
     kEvRingOpen,      // a = ring, b = upgrade
     kEvUpgrade,       // a = upgrade, b = its rank now
+    kEvPowerUp,       // a = power-up, v = its seconds
+    kEvNova,          // NOVA's ring round the lantern
     kEvWave,          // a = wave, b = kind, v = count
     kEvTowerFire,     // a = tower slot, x,z from, x2,z2 to
     kEvTowerHit,      // a = tower slot
@@ -289,7 +292,10 @@ public:
         if (upgrade <= 0 || upgrade >= kUCount) return 0;
         return ranks[upgrade] ? ranks[upgrade] : (tickCount < boostUntil[upgrade] ? 1 : 0);
     }
-    void grantBoost(int upgrade);  // a boost orb opened: rank I for kBoostSeconds (more time if one runs)
+    void grantBoost(int upgrade, float seconds = kBoostSeconds);  // rank I for that long (more time if one runs)
+    // A power-up (content.h): its own effect while pw() holds, or an upgrade lent for its seconds.
+    bool pw(int p) const { return p > 0 && p < kPowerUps && tickCount < pwUntil[p]; }
+    void grantPower(int p);
     i64 applyMath(int kind, int g, i64 p) const;  // a calculator gate on one shot's power (GateKind)
     // An upgrade's row index (its rank, I..III; the rows hold three) and the strength ranks IV and V add in ENDLESS.
     int ri(int upgrade) const { return clampv(rank(upgrade) - 1, 0, 2); }
@@ -354,6 +360,9 @@ public:
     // the player's side
     u8 ranks[kUCount] = {};
     i32 boostUntil[kUCount] = {};  // the tick a boost orb's upgrade ends
+    i32 pwUntil[kPowerUps] = {};   // the tick each power-up's own effect ends
+    i32 pwFired = 0;               // wisps fired while COMET TRAIN runs
+    float novaT = 0;               // NOVA's next ring
     i64 damageBy[kUCount] = {};      // damage dealt by each upgrade this level (0: plain wisps)
     float upgradeT[kUCount] = {};    // each upgrade's own timer
     u8 barrels[kMaxBarrels] = {};
@@ -464,7 +473,7 @@ private:
     void towersTick(float dt);
     void alliesTick(float dt);
     void powersTick(float dt);
-    void placeTower(int kind);
+    int placeTower(int kind);  // the socket, or -1
     void blessing(int kind);
     void onKill(int i, int upg);
 

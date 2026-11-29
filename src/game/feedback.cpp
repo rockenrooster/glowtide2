@@ -243,6 +243,12 @@ void Feedback::onTick(const World& w, float t) {
                 break;
             case kEvGeodeLost: play(kSndPff, 0.4f, pan(e.x), 0.6f); break;
             case kEvUpgrade: play(kSndChime, 0.55f, pan(e.x)); break;
+            case kEvPowerUp:  // a power-up: a bright bell and a rush
+                play(kSndChime, 0.5f, pan(e.x), 1.6f);
+                play(kSndWhoosh, 0.35f, pan(e.x), 1.4f, 0.03f);
+                haptic(kHapticLight, t);
+                break;
+            case kEvNova: play(kSndBoom, 0.25f, pan(e.x), 1.7f); break;
             case kEvWave: play(kSndHorn, 0.45f, 0); break;
             case kEvTowerFire:
                 if (every(lastTick_, t, 0.06f)) {

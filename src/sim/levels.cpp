@@ -284,14 +284,37 @@ void addBlinker(Gen& g, int i) {
 }
 
 // A boost orb: one of these upgrades for kBoostSeconds (each reads its rank every tick, so it can come and go).
-void addBoost(Gen& g, float t, float x) {
+// The power-ups a level may offer (PROGRESSION 3): those come by its campaign number. The newest most often; a power-up
+// coming at this very level is the first orb, so the player meets it.
+int pickPower(Gen& g, bool first) {
+    const int L = g.world * 60 + g.local;
+    int open[kPowerUps], n = 0, fresh = 0;
+    for (int p = 1; p < kPowerUps; ++p)
+        if (kPowerUpDefs[p].unlock <= L) {
+            open[n++] = p;
+            if (kPowerUpDefs[p].unlock == L) fresh = p;
+        }
+    if (!n) return 0;
+    if (first && fresh) return fresh;
+    if (g.rng.f01() < 0.5f) return open[maxv(0, n - 1 - int(g.rng.next() % 4u))];  // one of the newest four
+    return open[g.rng.next() % u32(n)];
+}
+
+void addBoost(Gen& g, float t, float x, bool first = false) {
     LevelDef& d = g.d;
-    if (d.geodeCount >= kMaxGeodes) return;
-    static const u8 kBoosts[] = {kUQuickfire, kURadiant, kUKindle, kUWiden, kURicochet, kUPhasing, kULucky};
+    int p = pickPower(g, first);
+    for (int tries = 0; tries < 4; ++tries) {  // a level's orbs differ when they can
+        bool seen = false;
+        for (int k = 0; k < d.geodeCount; ++k) seen = seen || (d.geodes[k].kind == kGeodeBoost && d.geodes[k].power == p);
+        if (!seen) break;
+        p = pickPower(g, false);
+    }
+    if (d.geodeCount >= kMaxGeodes || !p) return;
     Geode& G = d.geodes[d.geodeCount++];
     G = Geode{};
     G.kind = kGeodeBoost;
-    G.upgrade = kBoosts[g.rng.next() % u32(countOf(kBoosts))];
+    G.power = u8(p);
+    G.upgrade = kPowerUpDefs[p].upgrade;
     G.t = t;
     G.x = clampv(x, -3.8f, 3.8f);
     G.speed = 2.2f;
@@ -901,9 +924,14 @@ void chooseSources(Gen& g, float bestX) {
         R.x = clampv(bestX > 0 ? bestX - 3.0f : bestX + 3.0f, -3.8f, 3.8f);
         R.z = g.rng.range(10.0f, d.len - 12.0f);
     }
-    // a boost orb now and then (past the first ten; Rush hour brings its own)
-    if (!d.handMade && g.boostOK && d.recipe != kRBoostRush && g.rng.f01() < 0.55f)
-        addBoost(g, d.targetT * g.rng.range(0.2f, 0.6f), bestX + g.rng.range(-2.5f, 2.5f));
+    // power-up orbs (PROGRESSION 3): from level 6 one a level, often a second, from 20 sometimes a third (Rush hour
+    // brings its own); the first is a power-up new at this level when there is one
+    if (g.boostOK && d.recipe != kRBoostRush && !(d.handMade && g.local == 6)) {
+        const int L = g.world * 60 + g.local;
+        const int n = 1 + (g.rng.f01() < 0.5f ? 1 : 0) + (L >= 20 && g.rng.f01() < 0.25f ? 1 : 0);
+        for (int k = 0; k < n; ++k)
+            addBoost(g, d.targetT * (0.12f + 0.55f * (float(k) + g.rng.f01()) / float(n)), bestX + g.rng.range(-2.5f, 2.5f), k == 0);
+    }
     // caches at the thresholds
     if (d.kind == kFortress || d.kind == kTitan)
         for (int k = 1; k <= 3 && d.geodeCount < kMaxGeodes; ++k) {
@@ -1081,7 +1109,7 @@ static void fillLevel(LevelDef& d, Gen& g) {
         rowsFor(d, rows, zs);
         addHazard(g, zs[rows / 2] + 1.5f, d.targetT * g.rng.range(0.25f, 0.55f), 7.0f);
     }
-    if (d.handMade && g.local == 6) addBoost(g, d.targetT * 0.3f, 0.0f);
+    if (d.handMade && g.local == 6) addBoost(g, d.targetT * 0.3f, 0.0f, true);  // the first power-up, alone
     // temporary gates from level 7 (the hand-made seventh and tenth show one each): a bonus between two rows, and now
     // and then a gate of the rows that blinks in and out
     if (kind != kHoldout && g.world * 60 + g.local >= 7) {

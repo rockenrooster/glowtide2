@@ -47,9 +47,12 @@ void World::upgradesInit() {
     faceBurn = 0;
     goldArmed = false;
     fireSlowUntil = 0;
+    for (int p = 0; p < kPowerUps; ++p) pwUntil[p] = 0;
+    pwFired = 0;
+    novaT = 0;
 }
 
-void World::placeTower(int kind) {
+int World::placeTower(int kind) {
     // Sockets: four low ones first (two a side), then the two mid ones (world 5 on); the prism spire takes a mid one.
     const bool mid = kind == kUPrism || kind == kUTesla;  // the coil meets the crowd mid-lane, not at the core
     const int first = mid ? 4 : 0, last = mid ? 6 : (def.world >= 4 ? 6 : 4);
@@ -64,7 +67,7 @@ void World::placeTower(int kind) {
         T.pips = T.pipsMax;
         T.cool = 0.3f * float(k);
         addEvent(kEvTowerUp, T.x, T.z, k, kind);
-        return;
+        return k;
     }
     if (mid) {  // no mid socket free: a low one
         for (int k = 0; k < 4; ++k) {
@@ -76,15 +79,43 @@ void World::placeTower(int kind) {
             T.z = kSocketZ[k];
             T.pips = T.pipsMax = 5.0f;
             addEvent(kEvTowerUp, T.x, T.z, k, kind);
-            return;
+            return k;
         }
     }
+    return -1;
 }
 
-void World::grantBoost(int u) {
+void World::grantBoost(int u, float seconds) {
     if (u <= 0 || u >= kUCount) return;
-    boostUntil[u] = maxv(boostUntil[u], tickCount) + int(kBoostSeconds * 60.0f);
-    addEvent(kEvUpgrade, launcherX, kMuzzleZ, u, 1, i64(kBoostSeconds));  // v: its seconds (a boost, not a rank)
+    boostUntil[u] = maxv(boostUntil[u], tickCount) + int(seconds * 60.0f);
+}
+
+// A power-up broken (PROGRESSION 3): an upgrade lent for its seconds (a barrel joins the rack, a strike or a charge
+// comes at once, a sentry pair stands its seconds), or its own effect while pw() holds.
+void World::grantPower(int p) {
+    if (p <= 0 || p >= kPowerUps) return;
+    const PowerUpDef& D = kPowerUpDefs[p];
+    const float secs = float(D.seconds);
+    addEvent(kEvPowerUp, launcherX, kMuzzleZ, p, 0, i64(D.seconds));
+    if (const int u = D.upgrade; u > kUNone) {
+        const UpgradeDef& U = kUpgrades[u];
+        grantBoost(u, maxv(secs, 2.0f));
+        if (U.family == kFamBarrel) {
+            bool have = false;
+            for (int b = 0; b < barrelCount; ++b) have = have || barrels[b] == u;
+            if (!have && barrelCount < kMaxBarrels) barrels[barrelCount++] = u8(u);
+        }
+        if (U.family == kFamPower || u == kUKnights || u == kUOverdrive) upgradeT[u] = 0;  // it comes at once
+        if (u == kUSentry)
+            for (int k = 0; k < 2; ++k) {
+                const int t = placeTower(u);
+                if (t >= 0) towers[t].life = secs;
+            }
+        return;
+    }
+    pwUntil[p] = maxv(pwUntil[p], tickCount) + int(secs * 60.0f);
+    if (p == kPwHeal) core = minv(coreMax, core + 3);
+    if (p == kPwNova) novaT = 0;
 }
 
 void World::grant(int u) {
@@ -96,9 +127,12 @@ void World::grant(int u) {
     const int ri = minv(2, r - 1);
     addEvent(kEvUpgrade, launcherX, kMuzzleZ, u, r);
     switch (U.family) {
-        case kFamBarrel:
-            if (!before && barrelCount < kMaxBarrels) barrels[barrelCount++] = u8(u);
+        case kFamBarrel: {
+            bool have = false;  // a power-up may have racked it already
+            for (int b = 0; b < barrelCount; ++b) have = have || barrels[b] == u;
+            if (!have && barrelCount < kMaxBarrels) barrels[barrelCount++] = u8(u);
             break;
+        }
         case kFamTower:
             if (u == kUMinefield) {
                 const int want = int(U.extra[ri]);
@@ -333,6 +367,14 @@ void World::towersTick(float dt) {
     for (int k = 0; k < kMaxTowers; ++k) {
         Tower& T = towers[k];
         if (!T.kind) continue;
+        if (T.life > 0) {  // a power-up's tower stands its seconds
+            T.life -= dt;
+            if (T.life <= 0) {
+                addEvent(kEvTowerDown, T.x, T.z, k);
+                T = Tower{};
+                continue;
+            }
+        }
         const UpgradeDef& D = kUpgrades[T.kind];
         const int ri = minv(2, rank(T.kind) - 1);
         if (ri < 0) continue;
@@ -726,6 +768,18 @@ void World::alliesTick(float dt) {
 void World::powersTick(float dt) {
     const i64 U1 = maxv<i64>(1, def.U);
     const float t = time();
+    if (pw(kPwNova)) {  // NOVA: a ring of light round the lantern each second
+        novaT -= dt;
+        if (novaT <= 0) {
+            novaT = 1.0f;
+            for (int j = 0; j < e.n; ++j) {
+                if (e.hp[j] <= 0) continue;
+                const float dx = e.x[j] - launcherX, dz = e.z[j] - 1.5f;
+                if (dx * dx + dz * dz < 16.0f) damageEnemy(j, U1 * 3, 0, true);
+            }
+            addEvent(kEvNova, launcherX, 1.5f);
+        }
+    }
     if (const int r = rank(kUOverdrive)) {
         upgradeT[kUOverdrive] -= dt;
         if (upgradeT[kUOverdrive] <= 0) {

@@ -80,6 +80,17 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   a tank over the second, "x=5" in it, the running answer above, sparks for shots it swallows; the font gained "=".
 - **Gate sizes and row shapes** (the owner: "make gates lots of different sizes and even stagger alternate them"):
   from level 4, mixed sizes or thin-and-fat rows, and flat, zig-zag, brick or chevron rows (GD 5.1).
+- **Fifty power-ups** (the owner: "temporary powerups (5-10 secs) … lots and lots … 50x different kinds"): orbs in
+  their own colours, 5-10 s gifts, a countdown over the lantern, a card the first time (GD 5.1; the roster and when
+  each comes: PROGRESSION 3). A unit test grants all fifty in a running level and on a lane that cannot end, and
+  checks RAPID FIRE doubles the fire and ends, SHIELD keeps the core, HEAL gives pips, a barrel's joins the rack and
+  every one is over after its seconds. The save keeps the power-ups met (`met_power`).
+- **Gate sounds of their own** (the owner: the music-tied pitch-changing bullet audio was "kind of annoying"): gates
+  no longer play the band's notes (a tick, a key click, a thump, a low chime), and no sound moves into the song's key.
+- **Bullet-death puffs** (the owner: "missing VFX for bullet destruction for hitting some objects please check
+  all"): every shot that dies on anything but an enemy or the mountain (walls, snuffers, lava, strikes, trap gates,
+  geodes, mountain moves) leaves sparks, a flash and a ring where it died; one place records them all
+  (`removeDeadShots`), and shots spent on enemies, the face or their own splash are marked so they do not.
 - **Different levels one after another** (the owner: the first ten "feel very samey"): ten new recipes (GD 12.4); the
   first ten levels are each their own (Funnel, Plus or times, Stagger, Mind the minus, Square it, Sweepers, The vault,
   Algebra, Trap field, The calculator); after them a hash picks a recipe and never the level before's. Hazards come in

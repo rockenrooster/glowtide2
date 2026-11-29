@@ -147,7 +147,8 @@ Input Bot::act(const World& w) {
                 const float d = std::fabs(x - w.geodeX[gI]);
                 const float reach = policy == kBotNovice ? 0.9f : 1.3f;
                 if (d > reach) continue;
-                const float boost = w.def.geodes[gI].kind == kGeodeBoost ? 0.35f : 1.0f;  // a boost orb lasts 8 s
+                if (w.def.geodes[gI].kind == kGeodeBoost) continue;  // a power-up is a bonus the bake does not count on
+                const float boost = 1.0f;
                 score += 2.6f * boost * upgradeWorth(w.def.geodes[gI].upgrade) * (0.4f + left) * (1.0f - d / reach);
             }
             for (int r = 0; r < w.def.ringCount; ++r) {

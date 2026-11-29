@@ -33,6 +33,7 @@ struct SaveData {
     // First meetings (GD 14.4): a card the first time, the Armory's entries after.
     u64 metEnemy = 0, metUpgrade = 0, metMountain = 0;
     u32 metGate = 0;
+    u64 metPower = 0;  // power-ups met (their cards shown)
     // ENDLESS TIDE and DAILY TIDE (GD 13).
     int endlessBest = 0;
     long long endlessBestDamage = 0;
@@ -44,7 +45,7 @@ struct SaveData {
     int crowns() const;
     int starsOf(int level) const { return level >= 1 && level <= sim::kCampaignLevels ? stars[level - 1] & 3 : 0; }
     bool crownOf(int level) const { return level >= 1 && level <= sim::kCampaignLevels && (stars[level - 1] & 4); }
-    bool met(int kind, int id) const;  // kind: 1 enemy, 2 upgrade, 3 mountain, 4 gate kind
+    bool met(int kind, int id) const;  // kind: 1 enemy, 2 upgrade, 3 mountain, 4 gate kind, 5 power-up
     void meet(int kind, int id);
     void recordDaily(int date, int stage);
     int dailyBestOn(int date) const;

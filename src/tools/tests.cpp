@@ -263,6 +263,49 @@ static void testCalculator() {
         }
         G2_CHECK(fizzles > 0 && near == fizzles);
     }
+    // power-ups (PROGRESSION 3): fifty, each named, each granted in a running level without harm; RAPID FIRE doubles the
+    // fire for its seconds and ends; SHIELD keeps the core; HEAL gives pips; a barrel's joins the rack
+    {
+        G2_CHECK(kPowerUps == 51);
+        int lastUnlock = 0;
+        for (int p = 1; p < kPowerUps; ++p) {
+            G2_CHECK(kPowerUpDefs[p].name[0] && kPowerUpDefs[p].line[0] && kPowerUpDefs[p].seconds <= 10);
+            G2_CHECK(kPowerUpDefs[p].unlock >= 6 && kPowerUpDefs[p].unlock > lastUnlock && kPowerUpDefs[p].unlock <= 100);
+            lastUnlock = kPowerUpDefs[p].unlock;
+        }
+        World v;
+        v.init(makeLevel(30));
+        Input fire;
+        fire.firing = true;
+        const float rate = v.fireRate();
+        v.grantPower(kPwRapid);
+        G2_CHECK(v.fireRate() > 1.9f * rate);
+        for (int t = 0; t < 9 * 60; ++t) v.tick(fire);
+        G2_CHECK(v.fireRate() < 1.1f * rate);
+        v.grantPower(kPwShield);
+        const int core = v.core;
+        v.spendPips(2, 1);
+        G2_CHECK(v.core == core);
+        v.core = 3;
+        v.grantPower(kPwHeal);
+        G2_CHECK(v.core == 6);
+        v.grantPower(kPwCannon);
+        bool racked = false;
+        for (int b = 0; b < v.barrelCount; ++b) racked = racked || v.barrels[b] == kUCannon;
+        G2_CHECK(racked && v.rank(kUCannon) == 1);
+        for (int p = 1; p < kPowerUps; ++p) v.grantPower(p);  // all at once: no crash, the level runs on
+        for (int t = 0; t < 12 * 60 && v.result == Result::None; ++t) v.tick(fire);
+        World b;  // and on a lane that cannot end, every one is over after its seconds
+        LevelDef bare = bareLane();
+        bare.H = 4000000000000LL;
+        b.init(bare);
+        b.enemyOff = true;
+        for (int p = 1; p < kPowerUps; ++p) b.grantPower(p);
+        for (int t = 0; t < 12 * 60; ++t) b.tick(fire);
+        bool any = false;
+        for (int p = 1; p < kPowerUps; ++p) any = any || b.pw(p) || (kPowerUpDefs[p].upgrade && b.rank(kPowerUpDefs[p].upgrade));
+        G2_CHECK(!any && b.result == Result::None);
+    }
     // a blinker: there 1-2 s, then every 3 s again
     Gate blink;
     blink.t0 = 1.0f, blink.t1 = 2.0f, blink.cycle = 3.0f;

@@ -66,6 +66,28 @@ extern const UpgradeDef kUpgrades[kUCount];
 // two-word description of the power up").
 const char* upgradeShort(int u);
 
+// ---- Power-ups (PROGRESSION 3): an orb on the lane; broken, a gift for a few seconds --------------------------------
+// The owner (2026-11-28): "temporary powerups (5-10 secs) … lots and lots … 50x different kinds". Many lend an upgrade
+// for their seconds (it reads its rank every tick); the rest are their own effect (World::pw).
+enum PowerUpId : u8 {
+    kPwNone = 0,
+    kPwRapid, kPwGiant, kPwTwin, kPwFan, kPwRadiant, kPwKindle, kPwWide, kPwPierce, kPwBouncy, kPwHeal,
+    kPwShield, kPwSlow, kPwGolden, kPwHoming, kPwExplosive, kPwFrost, kPwEmber, kPwChain, kPwAcid, kPwStarfall,
+    kPwComets, kPwNoTraps, kPwCalc2, kPwPurify, kPwChainlink, kPwShrapnel, kPwMomentum, kPwWave, kPwNova, kPwMagnet,
+    kPwCannon, kPwTungsten, kPwFrostLance, kPwScatter, kPwGlaive, kPwArc, kPwRocket, kPwSaw, kPwRailgun, kPwMortar,
+    kPwPlasma, kPwMeteor, kPwAirstrike, kPwTidal, kPwBlackHole, kPwSentry, kPwDrones, kPwKnights, kPwOverdrive, kPwFrenzy,
+    kPowerUps
+};
+struct PowerUpDef {
+    const char* name;
+    const char* line;   // two or three words, under its name
+    u8 seconds;         // 0: at once (a heal, a strike)
+    u8 upgrade;         // the upgrade it lends for its seconds (kUNone: its own effect)
+    u16 unlock;         // the campaign level it first comes at
+    u32 color;          // its orb's light
+};
+extern const PowerUpDef kPowerUpDefs[kPowerUps];
+
 // ---- Enemies (CT 3) ----------------------------------------------------------------------------------------------
 
 enum EnemyId : u8 {

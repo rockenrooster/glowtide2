@@ -259,6 +259,62 @@ int localOfLevel(int level) {
     return (k + kLevelsPerWorld) % kLevelsPerWorld + 1;
 }
 
+// The power-ups (PROGRESSION 3): name, line, seconds, the upgrade lent, the level each first comes at (about every second
+// level from 6, never on a headline's teach level: 14, 23, 33, 43, 53, 63, 83), its orb's light.
+const PowerUpDef kPowerUpDefs[kPowerUps] = {
+    {"", "", 0, kUNone, 0, 0},
+    {"RAPID FIRE", "FIRE TWICE AS FAST", 8, kUNone, 6, 0x7CFFB0},
+    {"GIANT WISPS", "SHOTS TWICE AS STRONG", 8, kUNone, 7, 0xFFD060},
+    {"TWIN LANTERN", "A SECOND LANTERN", 8, kUTwinLantern, 9, 0xFFE8A0},
+    {"FANFIRE", "A FAN OF STREAMS", 8, kUFanfire, 11, 0xFFC070},
+    {"RADIANT", "HEAVIER SHOTS", 8, kURadiant, 12, 0xFFF0C0},
+    {"KINDLE", "GATES COUNT MORE", 8, kUKindle, 13, 0x60F0FF},
+    {"WIDE GATES", "EVERY GATE WIDER", 8, kUWiden, 15, 0x60D0FF},
+    {"PIERCING", "SHOTS PASS THROUGH", 8, kUPhasing, 17, 0xD0A0FF},
+    {"BOUNCY", "SHOTS BOUNCE BACK", 8, kURicochet, 19, 0xA0FFE0},
+    {"HEAL", "THREE PIPS BACK", 0, kUNone, 20, 0xFF80B0},
+    {"SHIELD", "NO BITES", 6, kUNone, 21, 0xFF90D0},
+    {"SLOW-MO", "THE SWARM CRAWLS", 6, kUNone, 22, 0xB0B0FF},
+    {"GOLDEN GATES", "EVERY GATE GOLDEN", 6, kUNone, 24, 0xFFD040},
+    {"HOMING", "SHOTS SEEK ENEMIES", 8, kUNone, 26, 0xFFA0FF},
+    {"EXPLOSIVE", "SHOTS BURST", 8, kUNone, 27, 0xFF8040},
+    {"FROST WISPS", "HITS FREEZE", 8, kUNone, 29, 0x90D8FF},
+    {"EMBER", "HITS BURN", 8, kUEmber, 30, 0xFF6030},
+    {"CHAIN SPARK", "HITS ARC ON", 8, kUNone, 31, 0xA0C0FF},
+    {"ACID", "HITS EAT ARMOUR", 8, kUNone, 32, 0x90FF50},
+    {"STARFALL", "EVERY SHOT A STAR", 6, kUNone, 34, 0xFFF080},
+    {"COMET TRAIN", "COMETS IN THE STREAM", 8, kUNone, 36, 0xFFE0B0},
+    {"NO TRAPS", "TRAPS DO NO HARM", 8, kUNone, 37, 0x80FFC0},
+    {"CALC OVERDRIVE", "GATES COUNT DOUBLE", 8, kUNone, 39, 0x9AA4FF},
+    {"PURIFY", "DIVIDERS HALVE", 8, kUPurify, 40, 0xC0FFF0},
+    {"CHAINLINK", "GATES IN A ROW ADD", 8, kUChainlink, 41, 0x80E0FF},
+    {"SHRAPNEL", "SPENT SHOTS BURST", 8, kUShrapnel, 42, 0xFFB080},
+    {"MOMENTUM", "SHOTS GROW AS THEY FLY", 8, kUMomentum, 44, 0xFFD0A0},
+    {"WAVE STREAM", "THE STREAM SNAKES", 8, kUNone, 46, 0x80FFFF},
+    {"NOVA", "A RING EVERY SECOND", 8, kUNone, 47, 0xFFFFFF},
+    {"MAGNET", "THE SWARM DRIFTS IN", 6, kUNone, 49, 0xFF70A0},
+    {"CANNON", "A CANNON ABOARD", 8, kUCannon, 50, 0xFF9040},
+    {"TUNGSTEN", "ARMOUR-PIERCING DARTS", 8, kUTungsten, 51, 0xC0C0D0},
+    {"FROST LANCE", "ICE SHARDS", 8, kUFrostLance, 52, 0x90E0FF},
+    {"SCATTERGUN", "CLOSE BURSTS", 8, kUScatter, 54, 0xFFC080},
+    {"GLAIVE", "DISCS OUT AND BACK", 8, kUGlaive, 56, 0xFFE090},
+    {"ARC CASTER", "CHAINING LIGHTNING", 8, kUArc, 58, 0xA0B0FF},
+    {"ROCKET POD", "SEEKING ROCKETS", 8, kURocket, 59, 0xFF7050},
+    {"SAWBLADE", "BOUNCING BLADES", 8, kUSaw, 61, 0xE0E0F0},
+    {"RAILGUN", "A BEAM THAT SPLITS", 8, kURailgun, 62, 0x70C0FF},
+    {"MORTAR", "SHELLS OVER ALL", 8, kUMortar, 65, 0xFFA060},
+    {"PLASMA ORB", "ORBS PULL THEM IN", 8, kUPlasma, 67, 0xC080FF},
+    {"METEOR STORM", "METEORS, NOW", 0, kUMeteor, 69, 0xFF6040},
+    {"AIRSTRIKE", "JETS STRAFE, NOW", 0, kUAirstrike, 71, 0xFFC040},
+    {"TIDAL SURGE", "A WAVE PUSHES BACK", 0, kUTidal, 74, 0x60C0FF},
+    {"BLACK HOLE", "A SINGULARITY, NOW", 0, kUSingularity, 76, 0x8060FF},
+    {"SENTRY PAIR", "TWO TURRETS", 10, kUSentry, 79, 0xFFD080},
+    {"DRONE WING", "DRONES GUARD YOU", 10, kUDrones, 81, 0xA0FFFF},
+    {"LIGHT KNIGHTS", "KNIGHTS CHARGE, NOW", 0, kUKnights, 86, 0xFFF0D0},
+    {"OVERDRIVE", "TRIPLE FIRE BURSTS", 8, kUOverdrive, 90, 0xFF80FF},
+    {"FRENZY", "EVERYTHING AT ONCE", 5, kUNone, 95, 0xFFFFFF},
+};
+
 const char* upgradeShort(int u) {
     static const char* const kShort[kUCount] = {
         "",                      // WISP

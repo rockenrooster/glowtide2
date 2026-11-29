@@ -343,12 +343,15 @@ float World::fireRate() const {
     if (time() < overdriveUntil) r *= kUpgrades[kUOverdrive].power[0];
     if (time() < rallyUntil) r *= 1.5f;
     if (time() < fireSlowUntil) r *= 0.5f;
+    if (pw(kPwRapid)) r *= 2.0f;   // power-ups
+    if (pw(kPwFrenzy)) r *= 1.6f;
     return r;
 }
 
 i64 World::wispPower() const {
     i64 p = maxv<i64>(1, def.P);
     if (rank(kURadiant)) p = satMul(p, i64(kUpgrades[kURadiant].power[ri(kURadiant)] * over(kURadiant)));
+    if (pw(kPwGiant) || pw(kPwFrenzy)) p = satMul(p, 2);  // power-ups
     return p;
 }
 
@@ -458,6 +461,7 @@ float World::gateFactorShown(int g) const {
 float World::gateHwNow(int g) const {
     float hw = gateHw[g];
     if (rank(kUWiden)) hw *= kUpgrades[kUWiden].power[ri(kUWiden)];
+    if (pw(kPwFrenzy)) hw *= 1.3f;
     return hw;
 }
 
@@ -494,7 +498,7 @@ i64 World::applyMath(int kind, int g, i64 x) const {
 }
 
 float World::enemySpeedFactor() const {
-    float f = 1.0f;
+    float f = pw(kPwSlow) ? 0.35f : 1.0f;  // SLOW-MO
     for (int k = 0; k < m.moveCount; ++k) {
         const ActiveMove& A = m.moves[k];
         switch (A.def.type) {
@@ -687,6 +691,24 @@ int World::emitShot(float x, float z, i64 power, int kind, u32 sflags, float spe
             produced += s.power[i] - power;
         }
     }
+    if (kind == 0) {  // the lantern's wisps carry what the power-ups give
+        if (pw(kPwStarfall) && !(s.state[i] & kSsStar)) {
+            s.state[i] |= kSsStar;
+            s.power[i] = s.power0[i] = satMul(power, i64(kUpgrades[kULucky].extra[0]));
+            s.flags[i] |= kSfPierceArmor;
+        }
+        if (pw(kPwHoming)) s.flags[i] |= kSfHoming;
+        if (pw(kPwExplosive)) s.flags[i] |= kSfSplash;
+        if (pw(kPwFrost)) s.flags[i] |= kSfChill;
+        if (pw(kPwChain)) s.flags[i] |= kSfChain;
+        if (pw(kPwAcid)) s.flags[i] |= kSfAcid;
+        if (pw(kPwComets) && ++pwFired % 6 == 0) {
+            s.state[i] |= kSsComet;
+            s.power[i] = s.power0[i] = satMul(s.power[i], 4);
+            s.flags[i] |= kSfPierceArmor;
+        }
+        if (pw(kPwWave)) s.tx[i] = 3.2f * dsin(time() * 5.0f);  // the stream snakes across the lane
+    }
     if (rank(kUPhasing)) s.aux[i] = u8(kUpgrades[kUPhasing].rate[ri(kUPhasing)]);
     if (time() < rallyUntil && kind == 0) s.state[i] |= kSsRally;
     return i;
@@ -869,12 +891,13 @@ void World::gates() {
                 addEvent(kEvGateChange, gateX[g], G.z, g, 6);
             }
             const int kind = gateKindNow(g);
-            const bool gold = tickCount < gateGoldUntil[g];
+            const bool gold = tickCount < gateGoldUntil[g] || pw(kPwGolden);
+            const bool safe = gold || pw(kPwNoTraps);  // NO TRAPS: a bad gate passes it unharmed
             if (kind == kGDiv) {
                 const bool corrupted = gateKind[g] != kGDiv && gateKind[g] != kGFlip;
                 int d = corrupted ? 2 : G.k;
                 if (!corrupted && purify == 1) d = maxv(1, d / 2);
-                if (gold || d <= 1) {
+                if (safe || d <= 1) {
                     ++passes[g];
                     passX[g] += s.x[i];
                     continue;
@@ -901,10 +924,12 @@ void World::gates() {
             int calcK = 0;
             if (kind >= kGAdd && kind <= kGEquation && kind != kGPi) {
                 if (tickCount - gateBatchStart[g] >= 60) gateBatchStart[g] = tickCount, gateBatchN[g] = 0;
-                const i64 k1 = ++gateBatchN[g];
-                const i64 fk = applyMath(kind, g, k1), before = k1 > 1 ? applyMath(kind, g, k1 - 1) : 0;
+                const int step = pw(kPwCalc2) ? 2 : 1;  // CALC OVERDRIVE: each shot counts twice
+                const i64 k1 = gateBatchN[g] += step;
+                const i64 fk = applyMath(kind, g, k1), before = k1 > step ? applyMath(kind, g, k1 - step) : 0;
                 i64 copies = maxv<i64>(0, fk - before);
                 if (gold) copies = maxv<i64>(1, satMul(copies, 2));  // GOLDEN TOUCH: no harm, twice the good
+                if (safe) copies = maxv<i64>(1, copies);
                 mathOut[g] = fk;
                 mathDown[g] = copies == 0 ? 1 : 0;
                 if (gateHurts(kind)) s.chain[i] = 0;
@@ -1096,7 +1121,7 @@ void World::lane() {
             geodeState[g] = 2;
             ++upgradesOpened;
             addEvent(kEvGeodeOpen, gx, gz, g, G.upgrade);
-            if (G.kind == kGeodeBoost) grantBoost(G.upgrade);
+            if (G.kind == kGeodeBoost) grantPower(G.power);
             else grant(G.upgrade);
             if (G.group) {
                 for (int j = 0; j < def.geodeCount; ++j) {
@@ -1226,7 +1251,7 @@ void World::shotsHitEnemies() {
             if (++staticHits % u32(every) == 0) chain(best, scaleP(before, kUpgrades[kUStatic].power[ri(kUStatic)]), 3, kUpgrades[kUStatic].radius, kUStatic);
         }
         if (f & kSfSplash) {
-            const float rad = kUpgrades[s.kind[i]].radius;
+            const float rad = s.kind[i] ? kUpgrades[s.kind[i]].radius : 1.1f;  // EXPLOSIVE's wisps: 1.1 m
             splash(s.x[i], s.z[i], rad, before, f, s.kind[i], best);
             addEvent(kEvSplash, s.x[i], s.z[i], s.kind[i], int(rad * 100));
             s.power[i] = 0;
@@ -1559,7 +1584,7 @@ void World::spendPips(int pips, int kind) {
     if (pips <= 0) return;
     coreHit = true;
     if (kind >= 0 && kind < kEKindsTotal) pipsLostTo[kind] += pips;
-    if (!noDamage) core -= pips;
+    if (!noDamage && !pw(kPwShield)) core -= pips;
     addEvent(kEvCoreHit, launcherX, kCoreZ, pips, kind);
 }
 

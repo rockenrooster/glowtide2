@@ -102,7 +102,8 @@ void describe(const LevelDef& d) {
         std::printf("  wave %d at %.2f (%s) %s x%d elite %d\n", w, d.waves[w].at, d.waves[w].trigger ? "threshold" : "s",
                     kEnemies[d.waves[w].kind].name, d.waves[w].count, d.waves[w].elite);
     for (int k = 0; k < d.geodeCount; ++k)
-        std::printf("  geode %d t %.1f x %.1f %s hp %lld kind %d\n", k, d.geodes[k].t, d.geodes[k].x, kUpgrades[d.geodes[k].upgrade].name,
+        std::printf("  %s %d t %.1f x %.1f %s hp %lld kind %d\n", d.geodes[k].power ? "power-up" : "geode", k, d.geodes[k].t, d.geodes[k].x,
+                    d.geodes[k].power ? kPowerUpDefs[d.geodes[k].power].name : kUpgrades[d.geodes[k].upgrade].name,
                     (long long)d.geodes[k].hp, d.geodes[k].kind);
     for (int k = 0; k < d.poolCount; ++k) std::printf("  pool %s\n", kUpgrades[d.pool[k]].name);
 }

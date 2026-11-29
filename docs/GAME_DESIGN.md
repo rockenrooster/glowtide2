@@ -161,9 +161,14 @@ or sliding, some coming back (a bright bell), in about half the levels from 7 (t
 the levels past ten. Every temporary gate counts down the seconds of its visit under its label (red on a bad one,
 aqua on a good one, white on an equation, which never tells); the sizing leaves them out. The calculator's gates
 show their answer: a shot's new power floats up from the gate a few times a second ("4" after +3, "16" after x², a
-red "0" when a trap snuffs it), and a wisp swells with every doubling of its power. **Boost orbs**: a glowing orb with one of
-QUICKFIRE, RADIANT, KINDLE, WIDEN, RICOCHET, PHASING, LUCKY STAR for 8 s (banner "+QUICKFIRE 8S" and the short line;
-not kept in the tray), from level 6.
+red "0" when a trap snuffs it), and a wisp swells with every doubling of its power. **Power-ups** (the owner: "temporary powerups (5-10 secs) … 50x different kinds"): an orb on the lane in its own
+colour with its name; broken, the lantern has its gift for 5-10 s (or at once: a heal, a strike), a banner with its
+line, its name over the lantern counting down. Fifty kinds (`kPowerUpDefs` in `content.cpp`; PROGRESSION 3 lists
+them): about half lend an upgrade for their seconds (a barrel joins the rack, a strike or a charge comes at once, a
+sentry pair stands ten seconds), the rest are their own (RAPID FIRE, GIANT WISPS, SHIELD, SLOW-MO, GOLDEN GATES,
+HOMING, EXPLOSIVE, FROST, CHAIN SPARK, ACID, STARFALL, COMET TRAIN, NO TRAPS, CALC OVERDRIVE, WAVE STREAM, NOVA,
+MAGNET, HEAL, FRENZY). One new about every second level from level 6, each with a card the first time; a level offers
+one to three, the newest most often. The bots do not chase them: a bonus the bake does not size for.
 
 Movement (G1's, any kind): sliding (eased triangle wave), hopper (jumps between two places), breathing (half-width
 swings). A gate never has two movements.

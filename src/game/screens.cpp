@@ -171,6 +171,15 @@ void Game::drawCards() {
             fontSafe(kMountains[c.id].name, name, sizeof name);
             fontSafe(kMountains[c.id].line, line, sizeof line);
             break;
+        case 5: {
+            const PowerUpDef& P = kPowerUpDefs[clampv(int(c.id), 1, kPowerUps - 1)];
+            header = "NEW POWER-UP";
+            accent = P.color;
+            fontSafe(P.name, name, sizeof name);
+            if (P.seconds) std::snprintf(line, sizeof line, "%s FOR %d SECONDS", P.line, int(P.seconds));
+            else fontSafe(P.line, line, sizeof line);
+            break;
+        }
         default:
             header = "NEW GATE";
             accent = kAqua;
@@ -949,6 +958,7 @@ bool Game::setupPicture(const char* name) {
         if (name[0] != 'c') {  // "card": a fresh save, so the first meetings show their cards
             save_.metEnemy = save_.metUpgrade = save_.metMountain = ~u64(0);
             save_.metGate = ~0u;
+            save_.metPower = ~u64(0);
         }
         if (!std::strcmp(name, "showcase")) {
             static const u8 kBuild[] = {kUTwinLantern, kUCannon, kUSentry, kUTesla, kURocket, kUGolem, kUKnights, kUDrones};

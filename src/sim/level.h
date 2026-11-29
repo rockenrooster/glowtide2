@@ -138,6 +138,7 @@ struct Geode {
     float leaveAt = 0;   // a vault: anchored until then
     i64 hp = 50, shield = 0;
     u8 upgrade = kUQuickfire;
+    u8 power = 0;        // a boost orb: its power-up (content.h)
     u8 kind = kGeodePlain;
     u8 group = 0;        // a choice pair shares a group
     u8 threshold = 0;    // a cache: 1, 2 or 3 (75, 50, 25%)
