@@ -1,6 +1,7 @@
 #include "sim/levels.h"
 
 #include <cmath>
+#include <cstdio>
 
 #include "core/rng.h"
 #include "core/tuning.h"
@@ -24,7 +25,7 @@ const char* const kRecipeNames[kRecipeCount] = {
     "Heavy or wide", "The big one", "Reservoir run", "Hopscotch", "Gate war", "Breathing ladder", "The narrows",
     "Mystery row", "Flip lane", "Charge it", "Countdown", "Festival field", "Dawn line",
     "Plus or times", "Mind the minus", "Square it", "Sweepers", "Algebra", "Trap field", "Pi road", "The factorial",
-    "Rush hour", "The calculator"};
+    "Rush hour", "The calculator", "Stand still", "The formula"};
 
 // What the generator works with: the level, its world's numbers, a difficulty in 0..1 and the random stream.
 struct Gen {
@@ -37,7 +38,7 @@ struct Gen {
     bool divOK, resOK, heavyOK, mysteryOK, flipOK, chargeOK, countOK;
     // the calculator's keys, hazards and boosts open level by level (mathFlags)
     bool addOK = false, subOK = false, powOK = false, cubeOK = false, rootOK = false, logOK = false, piOK = false,
-         factOK = false, linOK = false, hazardOK = false, boostOK = false;
+         factOK = false, linOK = false, hazardOK = false, boostOK = false, jackpotOK = false;
 };
 
 float hwFor(int kind, int k, Rng& rng) {
@@ -93,7 +94,7 @@ int addGate(LevelDef& d, float z, float x, float hw, int kind, int k) {
 int pickFormula(Gen& g, int want) {
     const int open = (g.powOK ? kFxSq : 0) | (g.cubeOK ? kFxCube : 0) | (g.rootOK ? kFxRoot : 0) | (g.piOK ? kFxPi : 0) |
                      (g.factOK ? kFxFact : 0);
-    const bool jackpot = want <= 1 && g.rng.f01() < 0.15f;
+    const bool jackpot = want <= 1 && g.jackpotOK && g.rng.f01() < 0.15f;
     int rows[kFormulas];
     for (int pass = jackpot ? 0 : 1; pass < 2; ++pass) {  // pass 0: the jackpots only; 1: the rest
         int n = 0;
@@ -129,10 +130,13 @@ void mathFlags(Gen& g) {
     g.powOK = L >= 5;
     g.hazardOK = g.boostOK = L >= 6;
     g.linOK = L >= 8;
-    g.rootOK = g.logOK = L >= 9;
-    g.piOK = L >= 12;
-    g.cubeOK = L >= 40;
-    g.factOK = L >= 45;
+    // the symbols one at a time (PROGRESSION 2): √x 18, LOG 28, ×π 39, the riddles 49, x³ 77, x! 93
+    g.rootOK = L >= 18;
+    g.logOK = L >= 28;
+    g.piOK = L >= 39;
+    g.jackpotOK = L >= 49;
+    g.cubeOK = L >= 77;
+    g.factOK = L >= 93;
 }
 
 int addCalc(Gen& g, float z, float x, int kind, int k, float hw = 1.4f) { return addGate(g.d, z, x, hw, kind, k); }
@@ -217,6 +221,60 @@ void addBonusGate(Gen& g, float z, float t0, float dur) {
 // A level's look (the owner, 2026-11-28: "make gates lots of different sizes and even stagger alternate them"): its
 // gates' sizes (as built; mixed from tiny to huge; thin and fat in turn along each row) and its rows' shape (flat;
 // zig-zag; bricks, every other row shifted; chevrons). A gate with a wall just below keeps its size (the wall fits it).
+// A formula row (PROGRESSION 2: "gates that spell an equation in a row"): two or three gates in a column, in the widest
+// gap between the rows (or at x, from z0 to z1), from a template the level's symbols can write. A shot through all of
+// them in order hits three times as hard.
+void addFormula(Gen& g, float x, float z0, float z1) {
+    LevelDef& d = g.d;
+    if (d.formulaCount >= kMaxFormulas || d.gateCount + 3 > kMaxGates) return;
+    struct Template { u8 kinds[3]; i8 ks[3]; u8 n; const char* fmt; };  // a k of -1: +N with N of 2 to 4
+    static const Template kT[] = {
+        {{kGAdd, kGPow, kGDiv}, {-1, 2, 2}, 3, "(x+%d)\xC2\xB2\xC3\xB7" "2"},
+        {{kGMul, kGAdd, 0}, {2, -1, 0}, 2, "2x+%d"},
+        {{kGAdd, kGMul, 0}, {-1, 3, 0}, 2, "(x+%d)\xC3\x97" "3"},
+        {{kGPow, kGAdd, 0}, {2, -1, 0}, 2, "x\xC2\xB2+%d"},
+        {{kGPow, kGRoot, kGMul}, {2, 2, 5}, 3, "\xE2\x88\x9A(x\xC2\xB2)\xC3\x97" "5"},
+    };
+    int open[5], n = 0;
+    for (int t = 0; t < 5; ++t) {
+        bool ok = true;
+        for (int q = 0; q < kT[t].n; ++q) {
+            const int k = kT[t].kinds[q];
+            ok = ok && (k != kGPow || g.powOK) && (k != kGRoot || g.rootOK) && (k != kGAdd || g.addOK) && (k != kGDiv || g.divOK);
+        }
+        if (ok) open[n++] = t;
+    }
+    if (!n) return;
+    const Template& T = kT[open[g.rng.next() % u32(n)]];
+    const int N = 2 + int(g.rng.next() % 3u);
+    FormulaRow& F = d.formulas[d.formulaCount];
+    F = FormulaRow{};
+    for (int q = 0; q < T.n; ++q) {
+        const float z = z0 + (z1 - z0) * (T.n == 1 ? 0.5f : float(q) / float(T.n - 1));
+        const int i = addGate(d, z, x, 1.25f, T.kinds[q], T.ks[q] < 0 ? N : T.ks[q]);
+        if (i < 0) return;
+        F.gates[F.n++] = u8(i);
+    }
+    std::snprintf(F.label, sizeof F.label, T.fmt, N);
+    ++d.formulaCount;
+}
+
+// The widest gap between two rows of a level's gates: where a formula row can stand.
+bool formulaGap(const LevelDef& d, float& z0, float& z1) {
+    float zs[kMaxGates];
+    int n = 0;
+    for (int i = 0; i < d.gateCount; ++i)
+        if (d.gates[i].t1 <= 0) {
+            int k = n++;
+            for (; k > 0 && zs[k - 1] > d.gates[i].z; --k) zs[k] = zs[k - 1];
+            zs[k] = d.gates[i].z;
+        }
+    float best = 0;
+    for (int k = 1; k < n; ++k)
+        if (zs[k] - zs[k - 1] > best) best = zs[k] - zs[k - 1], z0 = zs[k - 1] + 1.6f, z1 = zs[k] - 1.6f;
+    return best >= 6.0f;
+}
+
 void varyGates(Gen& g) {
     LevelDef& d = g.d;
     const int sizes = int(g.rng.next() % 3u), shape = int(g.rng.next() % 4u);
@@ -701,6 +759,20 @@ void buildRecipe(Gen& g, int recipe, int rows) {
             for (int k = 0; k < 3; ++k) addBoost(g, d.targetT * (0.1f + 0.22f * float(k)), g.rng.range(-3.0f, 3.0f));
             break;
         }
+        case kRTeachCharge: {  // Stand still (OVERCHARGE's teach level): a ×3 then a ×5 straight ahead, nothing else
+            addGate(d, z[0], 0.0f, 1.7f, kGMul, 3);
+            addGate(d, z[rows - 1], 0.0f, 1.6f, kGMul, 5);
+            break;
+        }
+        case kRTeachFormula: {  // The formula (FORMULA ROWS' teach level): ×2 at each side, the row straight ahead
+            addGate(d, z[0], -3.0f, 1.5f, kGMul, 2);
+            addGate(d, z[0], 3.0f, 1.5f, kGMul, 2);
+            for (int r = 1; r < rows; ++r) {
+                addGate(d, z[r] + 1.5f, -3.2f, 1.3f, kGMul, 2);
+                addGate(d, z[r] + 1.5f, 3.2f, 1.3f, kGMul, 2);
+            }
+            break;  // the formula row itself: addFormula
+        }
         case kRCalculator: {  // The calculator: every row three different keys
             const float xs[3] = {-3.3f, 0.0f, 3.3f};
             for (int r = 0; r < rows; ++r) {
@@ -767,6 +839,14 @@ float lineProduct(const LevelDef& d, float x, float zMax = 1e9f) {
         if (kind == kGFlip || kind == kGReservoir) continue;
         if (kind == kGCharge) C *= double(maxv(2, G.k / 3));
         else gateModel(kind, G.k, C, R, double(tune.fireRate));
+    }
+    for (int f = 0; f < d.formulaCount; ++f) {  // a formula row the line runs all the way through: three times as hard
+        bool all = d.formulas[f].n >= 2;
+        for (int q = 0; q < d.formulas[f].n; ++q) {
+            const Gate& G = d.gates[d.formulas[f].gates[q]];
+            all = all && G.z <= zMax && std::fabs(x - G.cx) <= G.hw;
+        }
+        if (all) C *= 3.0;
     }
     return float(minv(C * R, 1e30));
 }
@@ -1100,9 +1180,24 @@ static void fillLevel(LevelDef& d, Gen& g) {
                 }
         }
     }
+    if (!d.handMade && d.stage == 0 && g.world == 0 && kind == kSiege) {  // the teach levels (PROGRESSION 7)
+        if (g.local == 14) recipe = kRTeachCharge;
+        if (g.local == 17) recipe = kRTeachFormula;
+    }
+    if (g.world == 0 && g.local == 11 && d.stage == 0) d.plan = kPlanEarlyRush;  // PULSE's: a swarm on the low lane
     d.recipe = u8(recipe);
     buildRecipe(g, recipe, rows);
-    if (g.world * 60 + g.local >= 4 && kind != kHoldout) varyGates(g);  // sizes and row shapes from level 4
+    const bool teach = recipe == kRTeachCharge || recipe == kRTeachFormula;
+    if (g.world * 60 + g.local >= 4 && kind != kHoldout && !teach) varyGates(g);  // sizes and row shapes from level 4
+    {
+        const int L = g.world * 60 + g.local;
+        d.ability = u8(L >= 11);     // PULSE (PROGRESSION 2)
+        d.overcharge = u8(L >= 14);  // OVERCHARGE
+        // formula rows from 17: straight ahead on its teach level, then in about two levels in five
+        float z0 = 0, z1 = 0;
+        if (recipe == kRTeachFormula) addFormula(g, 0.0f, d.len * 0.3f, d.len * 0.3f + 6.0f);
+        else if (L >= 17 && kind != kHoldout && g.rng.f01() < 0.4f && formulaGap(d, z0, z1)) addFormula(g, g.rng.range(-2.8f, 2.8f), z0, z1);
+    }
     // a hazard now and then past the first ten; the hand-made sixth shows the first boost orb
     if (!d.handMade && g.hazardOK && kind != kHoldout && recipe != kRHazardSweep && g.rng.f01() < 0.3f + 0.2f * g.h) {
         float zs[8];

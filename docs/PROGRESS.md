@@ -85,6 +85,19 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   each comes: PROGRESSION 3). A unit test grants all fifty in a running level and on a lane that cannot end, and
   checks RAPID FIRE doubles the fire and ends, SHIELD keeps the core, HEAL gives pips, a barrel's joins the rack and
   every one is over after its seconds. The save keeps the power-ups met (`met_power`).
+- **The early layer** (PROGRESSION 2; the owner's second list): the **combo** (every shot counts the good gates it
+  passed in a row; it hits a tenth harder for each, to twice at ten; a bite breaks every shot's; the HUD shows
+  "COMBO 4 ×1.4", steps at 3, 5, 8 and 10, the stream brighter with it), **PULSE** from level 11 (a second finger or the
+  button over the tide: a wave of light strikes and pushes back the low lane, recharging in twelve seconds; the bots
+  use it when five enemies are low), **OVERCHARGE** from 14 (held still while firing the lantern banks up to three
+  seconds of fire and glows; moved or lifted it looses comets a quarter stronger), **formula rows** from 17 (two or
+  three gates in a column that spell an equation, "(x+3)²÷2", a gold rail between them; a shot through all of them
+  in order hits three times as hard). The calculator's symbols are spaced (√x 18, LOG 28, ×π 39, the riddles 49, x³
+  77, x! 93). Teach levels: 11 opens with an early rush, 14 is a ×3 and a ×5 straight ahead ("Stand still"), 17 a
+  formula row straight ahead ("The formula"); the bake gives them twice the margin. Cards for each. Unit tests check
+  all four (2,694 checks). Bake 1-100: 99 accepted; level 100 (EMBERDEEP's Fortress) keeps the row the search ended
+  on: its reservoir flood melts the mountain in seconds, so no health gives greedy 0.82-1.0 T (it plays: novice 6 of 6,
+  greedy at the margin 4 of 4). Novice 6 of 6 on 11, 14, 17 and the Titan 60; flow 72 of 72; ENDLESS stage 20+ 6 of 6.
 - **Gate sounds of their own** (the owner: the music-tied pitch-changing bullet audio was "kind of annoying"): gates
   no longer play the band's notes (a tick, a key click, a thump, a low chime), and no sound moves into the song's key.
 - **Bullet-death puffs** (the owner: "missing VFX for bullet destruction for hitting some objects please check

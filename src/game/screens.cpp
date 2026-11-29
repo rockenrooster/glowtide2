@@ -131,6 +131,27 @@ void Game::drawPlayHud() {
         setScreen(Screen::Pause);
     }
     pauseGlyph(uiBatch_, pr, layout_);
+    if (w.def.ability) {  // PULSE (PROGRESSION 2): its button, the charge filling round it, a glow when it is ready
+        const Rect pb = hudPulseRect(layout_);
+        if (ui_.button("#PULSE", pb, Ui::kRound) && w.pulseCharge >= 1.0f) pulseQueued_ = true;
+        const float c = w.pulseCharge, ready = c >= 1.0f ? 0.6f + 0.4f * std::sin(screenTime_ * 6.0f) : 0.0f;
+        const int segs = 24;
+        for (int k = 0; k < segs; ++k) {
+            if (float(k) / float(segs) >= c) break;
+            const float a = -1.5708f + 6.2832f * (float(k) + 0.5f) / float(segs);
+            uiBatch_.rectRotated(pb.cx() + std::cos(a) * pb.w * 0.47f, pb.cy() + std::sin(a) * pb.w * 0.47f, layout_.px(7), layout_.px(4),
+                                 layout_.px(1.5f), a + 1.5708f, rgba(c >= 1.0f ? 0xFFF0A0 : 0x9FE8FF));
+        }
+        if (ready > 0) uiBatch_.rect(pb.cx(), pb.cy(), pb.w * 0.62f, pb.w * 0.62f, pb.w * 0.31f, rgba(0xFFF0A0, u8(90 * ready)));
+        uiBatch_.text("PULSE", pb.cx(), pb.cy(), layout_.px(13), rgba(c >= 1.0f ? kWhite : kMuted), rgba(kInk), layout_.px(2), Align::Center);
+    }
+    if (w.comboShown >= 2) {  // the combo: its count and the damage it adds, over the tide
+        char cb[32];
+        std::snprintf(cb, sizeof cb, "COMBO %d  \xC3\x97%.1f", w.comboShown, double(1.0f + 0.1f * float(minv(w.comboShown, 10))));
+        const float size = layout_.px(16.0f + float(minv(w.comboShown, 10)));
+        uiBatch_.text(cb, layout_.left() + layout_.px(16), layout_.bottom() - layout_.px(96), size,
+                      rgba(w.comboShown >= 10 ? 0xFFE070 : 0xFFFFFF), rgba(kInk), layout_.px(3), Align::Left);
+    }
     drawHint();
     drawCards();
 }
@@ -181,6 +202,18 @@ void Game::drawCards() {
             break;
         }
         default:
+            if (c.id >= 20) {  // a mechanic (PROGRESSION 2)
+                static const char* const kNames[] = {"PULSE", "OVERCHARGE", "FORMULA ROWS"};
+                static const char* const kLines[] = {"TAP WITH A SECOND FINGER (OR THE BUTTON): A WAVE CLEARS THE LOW LANE",
+                                                     "HOLD STILL TO BANK YOUR FIRE, MOVE TO LOOSE A COMET",
+                                                     "THROUGH A WHOLE ROW IN ORDER: THREE TIMES AS HARD"};
+                const int m = clampv(int(c.id) - 20, 0, 2);
+                header = "NEW";
+                accent = 0xFFF0A0;
+                fontSafe(kNames[m], name, sizeof name);
+                fontSafe(kLines[m], line, sizeof line);
+                break;
+            }
             header = "NEW GATE";
             accent = kAqua;
             fontSafe(gateKindName(c.id), name, sizeof name);

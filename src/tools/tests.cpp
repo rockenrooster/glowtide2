@@ -306,6 +306,69 @@ static void testCalculator() {
         for (int p = 1; p < kPowerUps; ++p) any = any || b.pw(p) || (kPowerUpDefs[p].upgrade && b.rank(kPowerUpDefs[p].upgrade));
         G2_CHECK(!any && b.result == Result::None);
     }
+    // the early layer (PROGRESSION 2): the combo counts good gates in a row and a bite breaks it; PULSE clears the low
+    // lane when charged and recharges; OVERCHARGE banks a still lantern's fire and looses a comet when it moves; a
+    // formula row run through in order hits three times as hard
+    {
+        LevelDef p = bareLane();
+        p.gates[0] = Gate{};
+        p.gates[0].z = 6, p.gates[0].hw = 4.8f, p.gates[0].kind = kGMul, p.gates[0].k = 2;
+        p.gates[1] = Gate{};
+        p.gates[1].z = 9, p.gates[1].hw = 4.8f, p.gates[1].kind = kGMul, p.gates[1].k = 2;
+        p.gateCount = 2;
+        p.ability = 1;
+        World v;
+        v.init(p);
+        v.enemyOff = true;
+        Input fire;
+        fire.firing = true;
+        for (int t = 0; t < 120; ++t) v.tick(fire);
+        G2_CHECK(v.comboShown == 2 && v.comboK(v.s.n - 1) <= 1.2f + 1e-4f);
+        v.spendPips(1, 1);
+        G2_CHECK(v.comboShown == 0);
+        // PULSE: three enemies low, one far; charged, it strikes the low ones
+        const int a = v.spawnEnemy(kEGloom, 0, 4), b = v.spawnEnemy(kEGloom, 1, 6), c = v.spawnEnemy(kEGloom, -1, 30);
+        (void)a, (void)b;
+        G2_CHECK(v.pulseCharge >= 1.0f);
+        Input tap = fire;
+        tap.ability = true;
+        v.tick(tap);
+        int low = 0;
+        for (int i = 0; i < v.e.n; ++i) low += (v.e.hp[i] > 0 && v.e.z[i] < 10.0f) ? 1 : 0;
+        G2_CHECK(low == 0 && v.pulseCharge < 0.1f && v.e.hp[c] > 0);
+        // OVERCHARGE: held still it banks; moved, a comet
+        LevelDef q = bareLane();
+        q.overcharge = 1;
+        World o;
+        o.init(q);
+        o.enemyOff = true;
+        for (int t = 0; t < 150; ++t) o.tick(fire);
+        G2_CHECK(o.bank > 0 && o.bankT > 0.5f);
+        Input move = fire;
+        move.aimX = 3.0f;
+        bool comet = false;
+        for (int t = 0; t < 10 && !comet; ++t) {
+            o.tick(move);
+            for (int i = 0; i < o.s.n; ++i) comet = comet || (o.s.state[i] & kSsComet);
+        }
+        G2_CHECK(comet && o.bank == 0);
+        // a formula row: +2, then x², across the lane; a shot through both carries three times its power
+        LevelDef f = bareLane();
+        f.gates[0] = Gate{};
+        f.gates[0].z = 6, f.gates[0].hw = 4.8f, f.gates[0].kind = kGAdd, f.gates[0].k = 2;
+        f.gates[1] = Gate{};
+        f.gates[1].z = 9, f.gates[1].hw = 4.8f, f.gates[1].kind = kGHeavy, f.gates[1].k = 2;
+        f.gateCount = 2;
+        f.formulas[0].gates[0] = 0, f.formulas[0].gates[1] = 1, f.formulas[0].n = 2;
+        f.formulaCount = 1;
+        World fw;
+        fw.init(f);
+        fw.enemyOff = true;
+        for (int t = 0; t < 150; ++t) fw.tick(fire);
+        bool tripled = false;
+        for (int i = 0; i < fw.s.n; ++i) tripled = tripled || (fw.s.z[i] > 9.5f && fw.s.power[i] == 6);  // 1, heavy x2, x3
+        G2_CHECK(tripled);
+    }
     // a blinker: there 1-2 s, then every 3 s again
     Gate blink;
     blink.t0 = 1.0f, blink.t1 = 2.0f, blink.cycle = 3.0f;

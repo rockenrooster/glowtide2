@@ -77,7 +77,7 @@ level moves off any of those it would share (it is never a Fortress or a new ene
 ## 3. Power-ups (temporary, 5-10 s)
 
 A power-up is a glowing orb on the lane; the stream breaks it and the lantern has its gift for a few seconds, a
-banner and the short line saying what, a ring on the lantern counting down. **Fifty kinds**, one new about every second
+banner and the short line saying what, a ring on the lantern counting down. **Fifty-two kinds**, one new about every second
 level from 6, each with a first-meeting card; a level offers one to three, the newest most often.
 
 | # | Power-up | Seconds | What |
@@ -132,6 +132,8 @@ level from 6, each with a first-meeting card; a level offers one to three, the n
 | 48 | LIGHT KNIGHTS | — | Knights charge up the lane, now |
 | 49 | OVERDRIVE | 8 | Bursts of triple fire |
 | 50 | FRENZY | 5 | Everything at once: fire, power, wide gates |
+| 51 | TURBO | 8 | Wisps fly four times as fast (the owner: "some power-ups can make bullets 4x speed or 0.5x speed") |
+| 52 | DRIFT | 8 | Wisps float at half speed and hit twice as hard: a wall of light that holds a swarm |
 
 ## 4. Levels 101-600: each world's variants
 

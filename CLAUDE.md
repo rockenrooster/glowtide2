@@ -46,6 +46,9 @@ from stage N), `--tier 0|1|2`, `--bot greedy|novice|podless|drafter`, `--picture
   `D:\Stuff\DevFolder\Android_Games\Raveform\captures\locks\`; force-stop only `dev.glowtide2.game`. The S25 needs
   `--user 0` for `pm` and `adb install`. The OnePlus 12R units only when the owner says they are free.
 - Pushes: `git -c http.sslBackend=schannel -c http.sslcainfo= ...` (the global gitconfig names a missing CA file).
+- **The APK and the web app always match** (the owner, 2026-11-28: "Always keep them in parity"): every push to `main`
+  (a release build-N) is followed at once by `scripts\publish-pages.ps1 -Build` from the same committed tree, before
+  src is edited again (the web build compiles the working tree).
 - Never edit, build or commit inside a sibling game's folder. Short chat replies. An original game. Commits end with
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. `keys/` is gitignored: never commit, copy or print a key.
 - C++ string literals with escapes (`\xC3\x97`) are edited with the Edit or Write tools, never through a bash heredoc.

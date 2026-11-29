@@ -243,6 +243,12 @@ void World::init(const LevelDef& d, u64 noiseSeed) {
     firing = false;
     s.n = e.n = 0;
     eventCount = 0;
+    fizzleCount = 0;
+    comboShown = 0;
+    pulseCharge = 1;
+    stillT = bankT = 0;
+    bank = 0;
+    lastLauncherX = 0;
     rng_.reseed(def.seed ^ hash64(noiseSeed + 0x51ED27u), 0x2545F4914F6CDD1DULL);
     for (int g = 0; g < def.gateCount; ++g) {
         const Gate& G = def.gates[g];
@@ -251,6 +257,7 @@ void World::init(const LevelDef& d, u64 noiseSeed) {
         gateCarry[g] = 0;
         gateBatchN[g] = 0;
         gateBatchStart[g] = -1000;
+        formulaLast[g] = -1;
         gateKind[g] = G.kind;
         gateK[g] = G.kind == kGCharge ? 2 : G.k;
         gateFill[g] = G.kind == kGReservoir ? G.k : 0;
@@ -262,6 +269,8 @@ void World::init(const LevelDef& d, u64 noiseSeed) {
         gateRevealed[g] = G.kind != kGMystery;
         gatePassTotal[g] = 0;
     }
+    for (int f = 0; f < def.formulaCount; ++f)  // the gate each formula row ends at
+        if (def.formulas[f].n >= 2) formulaLast[def.formulas[f].gates[def.formulas[f].n - 1]] = i8(f);
     for (int b = 0; b < def.barrierCount; ++b) {
         barrierHealth[b] = def.barriers[b].dormant ? 0 : def.barriers[b].health;
         barrierShift[b] = 0;
@@ -717,6 +726,30 @@ int World::emitShot(float x, float z, i64 power, int kind, u32 sflags, float spe
 void World::fire() {
     const float dt = kTick;
     shotCredit = minv(1.0f, shotCredit + fireRate() * dt);
+    // OVERCHARGE (PROGRESSION 2): held still while firing, the lantern banks its shots (three seconds at most) and
+    // glows; moved, or its finger lifted, it looses them as comets, a quarter stronger, that burst at every gate
+    if (def.overcharge) {
+        const float speed = std::fabs(launcherX - lastLauncherX) / dt;
+        lastLauncherX = launcherX;
+        stillT = firing && speed < 0.6f ? stillT + dt : 0.0f;
+        if (bank > 0 && (!firing || speed > 2.0f)) {
+            const int n = lanternCount();
+            const i64 p = maxv<i64>(1, satMul(bank, 5) / 4 / n);
+            for (int k = 0; k < n; ++k) {
+                const int i = emitShot(lanternX(k), kMuzzleZ, p, 0, kSfPierceArmor, tune.wispSpeed * 1.25f);
+                if (i >= 0) s.state[i] |= kSsComet;
+            }
+            addEvent(kEvComet, launcherX, kMuzzleZ, n, 0, p);
+            bank = 0, bankT = 0;
+        }
+        if (firing && stillT >= 0.5f && bankT < 3.0f && shotCredit >= 1.0f) {
+            shotCredit -= 1.0f;
+            bank = satAdd(bank, satMul(wispPower(), lanternCount()));
+            bankT += 1.0f / maxv(0.5f, fireRate());
+            if (tickCount % 15 == 0) addEvent(kEvBank, launcherX, kMuzzleZ, 0, 0, i64(bankT / 3.0f * 100.0f));
+            return;
+        }
+    }
     if (!firing || shotCredit < 1.0f) return;
     shotCredit -= 1.0f;
     const int n = lanternCount();
@@ -856,6 +889,7 @@ void World::gates() {
     i32 poured[kMaxGates] = {};
     i64 mathOut[kMaxGates];  // the calculator: the last shot's power after it, in units (-1: none this tick)
     i8 mathDown[kMaxGates] = {};
+    i32 formulaHit[kMaxFormulas] = {};
     for (int g = 0; g < def.gateCount; ++g) mathOut[g] = -1;
     const int nBefore = s.n;
     const int kindle = rank(kUKindle);
@@ -874,6 +908,12 @@ void World::gates() {
             s.bits[i] |= bit;
             if (gateGone[g] || tickCount < gateOffUntil[g]) continue;
             if (!gatePresent(G, tNow)) continue;  // a temporary gate not there now
+            if (formulaLast[g] >= 0) {  // the last gate of a formula row: a shot that came through all of it, in order
+                const FormulaRow& F = def.formulas[formulaLast[g]];
+                bool all = true;
+                for (int q = 0; q + 1 < F.n; ++q) all = all && ((s.bits[i] >> F.gates[q]) & 1u);
+                if (all) s.power[i] = satMul(s.power[i], 3), ++formulaHit[formulaLast[g]];
+            }
             if (gateSabotage[g] >= 0 && gateSabMode[g] == 1) {  // jammed: it passes nothing
                 s.power[i] = 0;
                 ++snuffed[g];
@@ -932,7 +972,8 @@ void World::gates() {
                 if (safe) copies = maxv<i64>(1, copies);
                 mathOut[g] = fk;
                 mathDown[g] = copies == 0 ? 1 : 0;
-                if (gateHurts(kind)) s.chain[i] = 0;
+                if ((gateHurts(kind) && !safe) || copies == 0) s.chain[i] = 0;  // the combo: a good gate counts
+                else s.chain[i] = u8(minv(250, s.chain[i] + 1));
                 if (copies == 0) {
                     s.power[i] = 0;
                     ++snuffed[g];
@@ -951,6 +992,7 @@ void World::gates() {
                 int k = G.k + (kindle >= 3 ? 1 : 0);
                 if (gold) k *= 2;
                 s.power[i] = satMul(s.power[i], k);
+                s.chain[i] = u8(minv(250, s.chain[i] + 1));
                 produced += s.power[i] - s.power[i] / k;
                 ++passes[g];
                 passX[g] += s.x[i];
@@ -969,10 +1011,9 @@ void World::gates() {
                     k += 1;
                     s.state[i] &= u16(~kSsRally);
                 }
-                if (chainRank) {
-                    s.chain[i] = u8(minv(250, s.chain[i] + 1));
-                    if (s.chain[i] >= 2) s.power[i] = scaleP(s.power[i], 1.0f + kUpgrades[kUChainlink].power[minv(2, chainRank - 1)] * over(kUChainlink));
-                }
+                s.chain[i] = u8(minv(250, s.chain[i] + 1));  // the combo (and CHAINLINK's count)
+                if (chainRank && s.chain[i] >= 2)
+                    s.power[i] = scaleP(s.power[i], 1.0f + kUpgrades[kUChainlink].power[minv(2, chainRank - 1)] * over(kUChainlink));
                 k = maxv(1, k);
             }
             k = maxv(1, k);
@@ -1064,6 +1105,11 @@ void World::gates() {
         else
             addEvent(kEvGatePass, passX[g] / float(passes[g]), G.z, g, passes[g], i64(gateFactorShown(g)));
     }
+    for (int f = 0; f < def.formulaCount; ++f)
+        if (formulaHit[f]) {
+            const Gate& L = def.gates[def.formulas[f].gates[def.formulas[f].n - 1]];
+            addEvent(kEvFormula, L.cx, L.z, f, formulaHit[f]);
+        }
     (void)t;
 }
 
@@ -1231,8 +1277,8 @@ void World::shotsHitEnemies() {
         if (best < 0) continue;
         const bool phasing = s.aux[i] > 0 && s.kind[i] != kUSaw;
         const i64 own = s.power[i];
-        const float mk = momentumK(i);
-        const i64 before = mk > 1.0f ? scaleP(own, mk) : own;  // MOMENTUM: the shot has grown on its way
+        const float mk = momentumK(i) * comboK(i);  // MOMENTUM: the shot has grown on its way; the combo
+        const i64 before = mk > 1.0f ? scaleP(own, mk) : own;
         const i64 loss = hitEnemy(best, before, f | ((s.state[i] & kSsStar) ? kSfPierceArmor : 0u), s.kind[i], s.xp[i] - s.vx[i] * 0.1f,
                                   s.zp[i] - s.vz[i] * 0.1f, phasing);
         s.lastEnemy[i] = u16(e.born[best] * 7 + e.seed[best]);
@@ -1296,7 +1342,7 @@ void World::shotsHitMountain() {
             continue;
         }
         bool reflected = false;
-        const float mk = momentumK(i);
+        const float mk = momentumK(i) * comboK(i);
         const i64 d = mountainTake(s.x[i], mk > 1.0f ? scaleP(s.power[i], mk) : s.power[i], s.flags[i], s.kind[i], &reflected);
         if (d > 0 && (s.state[i] & kSsBurn)) faceBurn = minv<i64>(INT64_MAX / 8, faceBurn + scaleP(d, kUpgrades[kUEmber].power[ri(kUEmber)] * over(kUEmber)));
         dmg += d;
@@ -1321,8 +1367,9 @@ void World::shotsHitMountain() {
 }
 
 void World::removeDeadShots() {
-    int o = 0;
+    int o = 0, best = 0;
     for (int i = 0; i < s.n; ++i) {
+        if (s.power[i] > 0 && s.chain[i] > best) best = s.chain[i];
         if (s.power[i] <= 0 && !(s.state[i] & kSsSpent) && fizzleCount < kMaxFizzles) {
             fizzleX[fizzleCount] = s.x[i], fizzleZ[fizzleCount] = s.z[i], fizzleKind[fizzleCount] = s.kind[i];
             ++fizzleCount;
@@ -1337,6 +1384,11 @@ void World::removeDeadShots() {
         ++o;
     }
     s.n = o;
+    // the combo's steps (3, 5, 8, 10) as it climbs
+    static const int kSteps[4] = {3, 5, 8, 10};
+    for (int k = 0; k < 4; ++k)
+        if (comboShown < kSteps[k] && best >= kSteps[k]) addEvent(kEvCombo, launcherX, kMuzzleZ, kSteps[k]);
+    comboShown = best;
 }
 
 float World::momentumK(int i) const {
@@ -1585,6 +1637,9 @@ void World::spendPips(int pips, int kind) {
     coreHit = true;
     if (kind >= 0 && kind < kEKindsTotal) pipsLostTo[kind] += pips;
     if (!noDamage && !pw(kPwShield)) core -= pips;
+    if (comboShown >= 3) addEvent(kEvComboBreak, launcherX, kCoreZ, comboShown);
+    for (int i = 0; i < s.n; ++i) s.chain[i] = 0;  // a bite breaks every shot's combo
+    comboShown = 0;
     addEvent(kEvCoreHit, launcherX, kCoreZ, pips, kind);
 }
 
@@ -1601,6 +1656,10 @@ void World::tick(const Input& in) {
     launcherX += (target - launcherX) * smooth_;
     launcherX = clampv(launcherX, aimMin(), aimMax());
     firing = in.firing;
+    if (def.ability) {  // PULSE (PROGRESSION 2): recharges in twelve seconds
+        pulseCharge = minv(1.0f, pulseCharge + dt / 12.0f);
+        if (in.ability) pulse();
+    }
 
     // 2. Fire.
     fire();

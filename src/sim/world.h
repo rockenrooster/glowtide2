@@ -193,6 +193,7 @@ struct Pool {
 struct Input {
     float aimX = 0;
     bool firing = false;
+    bool ability = false;  // PULSE pressed this tick (a second finger, the HUD's button)
 };
 
 enum EventType : u8 {
@@ -234,6 +235,12 @@ enum EventType : u8 {
     kEvUpgrade,       // a = upgrade, b = its rank now
     kEvPowerUp,       // a = power-up, v = its seconds
     kEvNova,          // NOVA's ring round the lantern
+    kEvPulse,         // PULSE: the wave of light from the lantern
+    kEvBank,          // OVERCHARGE banking: v = the share banked (of 100)
+    kEvComet,         // OVERCHARGE loosed: v = its power
+    kEvCombo,         // the combo reached a step: a = its count
+    kEvComboBreak,    // a bite broke the combo: a = what it was
+    kEvFormula,       // a formula row completed: a = the row, b = shots through it this tick
     kEvWave,          // a = wave, b = kind, v = count
     kEvTowerFire,     // a = tower slot, x,z from, x2,z2 to
     kEvTowerHit,      // a = tower slot
@@ -296,6 +303,10 @@ public:
     // A power-up (content.h): its own effect while pw() holds, or an upgrade lent for its seconds.
     bool pw(int p) const { return p > 0 && p < kPowerUps && tickCount < pwUntil[p]; }
     void grantPower(int p);
+    void pulse();  // the active ability (PROGRESSION 2), if charged
+    // The combo (PROGRESSION 2): a shot's chain is the good gates it passed in a row; it hits harder by a tenth a gate,
+    // to twice at ten.
+    float comboK(int i) const { return 1.0f + 0.1f * float(s.chain[i] < 10 ? s.chain[i] : 10); }
     i64 applyMath(int kind, int g, i64 p) const;  // a calculator gate on one shot's power (GateKind)
     // An upgrade's row index (its rank, I..III; the rows hold three) and the strength ranks IV and V add in ENDLESS.
     int ri(int upgrade) const { return clampv(rank(upgrade) - 1, 0, 2); }
@@ -362,6 +373,12 @@ public:
     i32 boostUntil[kUCount] = {};  // the tick a boost orb's upgrade ends
     i32 pwUntil[kPowerUps] = {};   // the tick each power-up's own effect ends
     i32 pwFired = 0;               // wisps fired while COMET TRAIN runs
+    int comboShown = 0;            // the best chain in play (the HUD's combo)
+    float pulseCharge = 1;         // PULSE: 0-1, full is ready
+    float stillT = 0, bankT = 0;   // OVERCHARGE: seconds held still; seconds of fire banked
+    i64 bank = 0;                  // OVERCHARGE: the power banked
+    float lastLauncherX = 0;
+    i8 formulaLast[kMaxGates] = {};  // the formula row a gate ends (-1: none)
     float novaT = 0;               // NOVA's next ring
     i64 damageBy[kUCount] = {};      // damage dealt by each upgrade this level (0: plain wisps)
     float upgradeT[kUCount] = {};    // each upgrade's own timer

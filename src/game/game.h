@@ -216,6 +216,8 @@ private:
     int uiFingerCount_ = 0;
     float target_ = 0;
     bool keyLeft_ = false, keyRight_ = false, keyFire_ = false;
+    bool pulseQueued_ = false;  // PULSE asked for (its button, a second finger), for the next tick
+    u32 formulaShown_ = 0;      // the formula rows whose banner showed this level
     bool debugReadout_ = false;
     float frameMs_ = 16.7f;
 

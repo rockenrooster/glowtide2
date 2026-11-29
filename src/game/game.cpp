@@ -361,6 +361,11 @@ void Game::startPlaying() {
         const int k = d.gates[g].kind;
         if (k != kGMul && !save_.met(4, k)) pushCard(4, k);
     }
+    formulaShown_ = 0;
+    // the mechanics (PROGRESSION 2), as cards in the gate cards' space from 20 on
+    if (d.ability && !save_.met(4, 20)) pushCard(4, 20);
+    if (d.overcharge && !save_.met(4, 21)) pushCard(4, 21);
+    if (d.formulaCount && !save_.met(4, 22)) pushCard(4, 22);
     for (int k = 0; k < d.geodeCount; ++k)  // a power-up new to the player, before its orb comes
         if (d.geodes[k].kind == kGeodeBoost && d.geodes[k].power && !save_.met(5, d.geodes[k].power)) pushCard(5, d.geodes[k].power);
 }
@@ -682,6 +687,7 @@ void Game::pointer(const PointerEvent& e) {
             return;
         }
         if (screen_ == Screen::Home) startPlaying();
+        if (screen_ == Screen::Play && fingerCount_ >= 1) pulseQueued_ = true;  // a second finger: PULSE
         if (screen_ == Screen::Play && fingerCount_ < kFingers) fingers_[fingerCount_++] = e.id;
         return;
     }
@@ -795,7 +801,9 @@ void Game::tick() {
         target_ = clampv(target_, world_.aimMin(), world_.aimMax());
         in.aimX = target_;
         in.firing = fingerCount_ > 0 || keyFire_ || save_.autoFire;
+        in.ability = pulseQueued_;
     }
+    pulseQueued_ = false;
     if (in.firing) ++firingTicks_;
     world_.tick(in);
     view_.onTick(world_);
@@ -842,6 +850,18 @@ void Game::tick() {
                     }
                 break;
             }
+            case kEvCombo:
+                if (ev.a >= 10) pushBanner("MAX COMBO", 0xFFE070, "EVERY SHOT HITS TWICE AS HARD");
+                break;
+            case kEvComboBreak:
+                if (ev.a >= 5) pushBanner("COMBO BROKEN", kRose);
+                break;
+            case kEvFormula:  // the first time each formula row is run through in a level
+                if (ev.a >= 0 && ev.a < 8 && !(formulaShown_ & (1u << ev.a))) {
+                    formulaShown_ |= 1u << ev.a;
+                    pushBanner("FORMULA \xC3\x97" "3", 0xFFE070, world_.def.formulas[ev.a].label);
+                }
+                break;
             case kEvPowerUp: {  // a power-up broken: its name and seconds, what it does (not kept in the tray)
                 const int p = clampv(ev.a, 1, kPowerUps - 1);
                 if (ev.v > 0) std::snprintf(b, sizeof b, "+%s %dS", kPowerUpDefs[p].name, int(ev.v));

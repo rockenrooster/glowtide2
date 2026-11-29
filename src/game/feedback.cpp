@@ -58,7 +58,7 @@ void Feedback::reset(const LevelDef& d) {
         gateNoteAt_[g] = -1;
     }
     lastPip_ = lastChip_ = lastPop_ = lastThump_ = lastTink_ = lastPff_ = lastTick_ = lastZap_ = lastGateHaptic_ = lastHit_ = lastBoom_ =
-        lastDiv_ = lastHeavy_ = lastGateSnd_ = lastBigGate_ = -10;
+        lastDiv_ = lastHeavy_ = lastGateSnd_ = lastBigGate_ = lastFormula_ = -10;
 }
 
 void Feedback::onTick(const World& w, float t) {
@@ -249,6 +249,25 @@ void Feedback::onTick(const World& w, float t) {
                 haptic(kHapticLight, t);
                 break;
             case kEvNova: play(kSndBoom, 0.25f, pan(e.x), 1.7f); break;
+            case kEvPulse:  // PULSE: a deep boom and a rush up the lane
+                play(kSndBoom, 0.6f, pan(e.x), 0.8f);
+                play(kSndWhoosh, 0.5f, pan(e.x), 0.9f, 0.04f);
+                haptic(kHapticStrong, t);
+                break;
+            case kEvBank: play(kSndTick, 0.18f, pan(e.x), 0.8f + 0.9f * float(e.v) / 100.0f); break;  // rising as it fills
+            case kEvComet:
+                play(kSndWhoosh, 0.5f, pan(e.x), 1.2f);
+                play(kSndChime, 0.35f, pan(e.x), 1.3f, 0.05f);
+                haptic(kHapticLight, t);
+                break;
+            case kEvCombo: play(kSndChime, 0.3f + 0.02f * float(e.a), 0, 0.9f + 0.08f * float(e.a)); break;
+            case kEvComboBreak: if (e.a >= 5) play(kSndPff, 0.35f, 0, 0.7f); break;
+            case kEvFormula:
+                if (every(lastFormula_, t, 0.35f)) {
+                    play(kSndChime, 0.4f, pan(e.x), 1.8f);
+                    play(kSndTink, 0.3f, pan(e.x), 1.5f, 0.06f);
+                }
+                break;
             case kEvWave: play(kSndHorn, 0.45f, 0); break;
             case kEvTowerFire:
                 if (every(lastTick_, t, 0.06f)) {

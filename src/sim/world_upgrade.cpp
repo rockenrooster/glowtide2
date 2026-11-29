@@ -90,6 +90,20 @@ void World::grantBoost(int u, float seconds) {
     boostUntil[u] = maxv(boostUntil[u], tickCount) + int(seconds * 60.0f);
 }
 
+// PULSE, the active ability (PROGRESSION 2): a wave of light from the lantern that strikes and pushes back every enemy
+// on the low lane, then recharges in twelve seconds.
+void World::pulse() {
+    if (!def.ability || pulseCharge < 1.0f) return;
+    pulseCharge = 0;
+    const i64 dmg = maxv<i64>(1, def.U) * 30;
+    for (int j = 0; j < e.n; ++j) {
+        if (e.hp[j] <= 0 || e.z[j] > 10.0f) continue;
+        damageEnemy(j, dmg, 0, true);
+        if (!(kEnemies[e.kind[j]].traits & kTNoKnock)) e.push[j] += 3.5f;
+    }
+    addEvent(kEvPulse, launcherX, 1.0f);
+}
+
 // A power-up broken (PROGRESSION 3): an upgrade lent for its seconds (a barrel joins the rack, a strike or a charge
 // comes at once, a sentry pair stands its seconds), or its own effect while pw() holds.
 void World::grantPower(int p) {

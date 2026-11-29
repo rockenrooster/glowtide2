@@ -173,6 +173,15 @@ struct Current {
     float z0 = 12, z1 = 18, x0 = -4, x1 = 0, push = 1.5f;
 };
 
+// A formula row (PROGRESSION 2): gates in a column that spell an equation; a shot through all of them in order hits
+// three times as hard.
+struct FormulaRow {
+    u8 gates[3] = {};
+    u8 n = 0;
+    char label[20] = {};  // as shown over the first gate, e.g. "(x+3)²÷2"
+};
+constexpr int kMaxFormulas = 2;
+
 struct LevelDef {
     int number = 1, world = 0, local = 1;
     int stage = 0;                // ENDLESS: the stage (0 in the campaign)
@@ -184,6 +193,10 @@ struct LevelDef {
     u8 baseKind = kEGloom;
     u8 mirror = 0;
     u8 handMade = 0;
+    u8 ability = 0;       // PULSE (from level 11)
+    u8 overcharge = 0;    // OVERCHARGE (from level 14)
+    FormulaRow formulas[kMaxFormulas];
+    u8 formulaCount = 0;
     u64 seed = 1;
     float len = 40;
     float targetT = 30;

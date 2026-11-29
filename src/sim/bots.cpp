@@ -71,6 +71,14 @@ double lineGain(const World& w, float x, float t, float look, float zMax) {
         else if (kind == kGHeavy) gateModel(kGHeavy, i32(f), C, R, rate);
         else if (f > 0) C *= double(f);
     }
+    for (int f = 0; f < w.def.formulaCount; ++f) {  // a formula row the line runs all the way through
+        bool all = w.def.formulas[f].n >= 2;
+        for (int q = 0; q < w.def.formulas[f].n; ++q) {
+            const int g = w.def.formulas[f].gates[q];
+            all = all && w.def.gates[g].z < zMax && w.gateWorking(g) && std::fabs(x - w.gateX[g]) <= w.gateHwNow(g);
+        }
+        if (all) C *= 3.0;
+    }
     return C * R / r0;
 }
 
@@ -80,6 +88,12 @@ Input Bot::act(const World& w) {
     Input in;
     in.firing = true;
     in.aimX = aim;
+    // PULSE when the low lane is crowded (the novice waits for more)
+    if (w.def.ability && w.pulseCharge >= 1.0f && (w.tickCount % 20) == 0) {
+        int low = 0;
+        for (int i = 0; i < w.e.n; ++i) low += (w.e.hp[i] > 0 && w.e.z[i] < 6.0f) ? 1 : 0;
+        in.ability = low >= (policy == kBotNovice ? 8 : 5);
+    }
     const int period = policy == kBotNovice ? 36 : 15;
     if (w.tickCount < nextDecide) return in;
     nextDecide = w.tickCount + period;

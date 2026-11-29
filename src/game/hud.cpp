@@ -36,10 +36,12 @@ void fontSafe(const char* in, char* out, int n) {
     int o = 0;
     for (const char* s = in; *s && o < n - 1;) {
         const unsigned char c = static_cast<unsigned char>(*s);
-        if (c >= 0x80) {  // keep the two signs the font has (× ÷); drop other multi-byte characters
-            const bool times = c == 0xC3 && static_cast<unsigned char>(s[1]) == 0x97;
-            const bool divide = c == 0xC3 && static_cast<unsigned char>(s[1]) == 0xB7;
-            if ((times || divide) && o < n - 2) out[o++] = s[0], out[o++] = s[1];
+        if (c >= 0x80) {  // keep the signs the font has (× ÷ ² ³ π √); drop other multi-byte characters
+            const unsigned char c1 = static_cast<unsigned char>(s[1]);
+            const bool two = (c == 0xC3 && (c1 == 0x97 || c1 == 0xB7)) || (c == 0xC2 && (c1 == 0xB2 || c1 == 0xB3)) || (c == 0xCF && c1 == 0x80);
+            const bool root = c == 0xE2 && c1 == 0x88 && static_cast<unsigned char>(s[2]) == 0x9A;
+            if (two && o < n - 2) out[o++] = s[0], out[o++] = s[1];
+            if (root && o < n - 3) out[o++] = s[0], out[o++] = s[1], out[o++] = s[2];
             ++s;
             while ((static_cast<unsigned char>(*s) & 0xC0) == 0x80) ++s;
             continue;
@@ -153,6 +155,11 @@ void drawUpgradeIcon(UiBatch& ui, int u, float cx, float cy, float s, float alph
 Rect hudPauseRect(const Layout& L) {
     const float s = L.px(48);
     return {L.right() - L.px(12) - s, L.top() + L.px(8), s, s};
+}
+
+Rect hudPulseRect(const Layout& L) {
+    const float s = L.px(66);
+    return {L.left() + L.px(14), L.bottom() - L.px(118) - s, s, s};
 }
 
 Rect hudTrayChip(const Layout& L, int i) {

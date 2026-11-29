@@ -215,6 +215,7 @@ void View::reset(const World& w, const Layout& L, int tier) {
     follow_ = 0;
     upgradePunch_ = 0;
     for (float& p : gatePopT_) p = -1.0f;
+    for (float& p : formulaPopT_) p = -1.0f;
 }
 
 void View::resize(const Layout& L) { cam.fit(cam.len, L.w, L.h, L.safe, L.dp); }
@@ -562,6 +563,34 @@ void View::onTick(const World& w) {
                 spawn({e.x, 0.06f, e.z}, {0, 0, 0}, {2.4f, 2.3f, 2.0f}, 1, 1.0f, 4, 0.45f, 8.0f);
                 burst({e.x, 0.8f, e.z}, 20, {2.4f, 2.2f, 1.8f}, 7.0f, 0.15f, 0, 0.4f);
                 break;
+            case kEvPulse:  // PULSE: a wave of light rolling up the low lane
+                spawn({e.x, 0.06f, e.z}, {0, 0, 0}, {2.6f, 2.4f, 1.6f}, 1, 1.2f, 4, 0.7f, 16.0f);
+                spawn({e.x, 0.08f, e.z}, {0, 0, 0}, {1.6f, 2.2f, 2.6f}, 1, 0.8f, 4, 0.55f, 11.0f);
+                burst({e.x, 0.8f, e.z + 1.0f}, 40, {2.6f, 2.4f, 1.6f}, 9.0f, 0.18f, 0, 0.5f, 0.3f);
+                kick(0.35f);
+                break;
+            case kEvBank:  // OVERCHARGE banking: a gold ring tightening round the lantern, brighter as it fills
+                spawn({e.x, 0.07f, 0.4f}, {0, 0, 0}, V3{2.6f, 2.0f, 0.8f} * (0.5f + float(e.v) / 100.0f), 1, 1.4f, 4, 0.25f, -3.0f);
+                burst({e.x, 1.2f, 0.4f}, 3 + int(e.v / 25), {2.6f, 2.1f, 0.9f}, 1.5f, 0.1f, 0, 0.3f, 1.5f);
+                break;
+            case kEvComet:  // OVERCHARGE loosed: the comet leaves with a flash
+                spawn({e.x, 1.2f, 1.2f}, {0, 0, 4.0f}, {2.8f, 2.4f, 1.6f}, 1, 1.4f, 0, 0.25f, 2.0f);
+                burst({e.x, 1.2f, 1.2f}, 30, {2.8f, 2.3f, 1.2f}, 7.0f, 0.16f, 0, 0.45f, 0.6f);
+                kick(0.3f);
+                break;
+            case kEvCombo:  // the combo climbs a step: gold from the lantern, more each step
+                burst({w.launcherX, 1.3f, 0.6f}, 8 + 2 * e.a, {2.6f, 2.1f, 0.8f}, 4.0f + 0.3f * float(e.a), 0.14f, 0, 0.5f, 1.2f);
+                break;
+            case kEvComboBreak:
+                burst({w.launcherX, 1.0f, 0.6f}, 14, {0.7f, 0.6f, 0.8f}, 3.0f, 0.2f, 2, 0.6f, 0.4f);
+                break;
+            case kEvFormula:  // a formula row completed: gold at its last gate
+                if (e.a >= 0 && e.a < w.def.formulaCount && t_ - formulaPopT_[e.a] > 0.35f) {
+                    formulaPopT_[e.a] = t_;
+                    burst({e.x, 1.4f, e.z}, 18, {2.6f, 2.1f, 0.7f}, 5.0f, 0.15f, 0, 0.5f, 1.0f);
+                    spawn({e.x, 0.06f, e.z}, {0, 0, 0}, {2.6f, 2.1f, 0.7f}, 1, 0.6f, 4, 0.4f, 6.0f);
+                }
+                break;
             case kEvTowerFire: {
                 Beam& b = beams_[beamHead_];
                 beamHead_ = (beamHead_ + 1) % 96;
@@ -858,6 +887,17 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
             q.info[1] = flash, q.info[2] = 1.0f, q.info[3] = off ? 1.0f : 0.0f;
         }
     }
+    // formula rows: a gold rail on the lane from gate to gate
+    for (int f = 0; f < w.def.formulaCount; ++f) {
+        const FormulaRow& F = w.def.formulas[f];
+        for (int q = 0; q + 1 < F.n; ++q) {
+            const int a = F.gates[q], b = F.gates[q + 1];
+            if (w.gateGone[a] || w.gateGone[b]) continue;
+            const float za = w.def.gates[a].z, zb = w.def.gates[b].z, xa = w.gateX[a], xb = w.gateX[b];
+            const float yaw = std::atan2(zb - za, xb - xa), len = std::sqrt((zb - za) * (zb - za) + (xb - xa) * (xb - xa));
+            put(lintel_, kProgStatic, {(xa + xb) * 0.5f, 0.12f, (za + zb) * 0.5f}, -yaw, {len, 0.6f, 0.6f}, 0, {1.6f, 1.2f, 0.4f}, 1.8f);
+        }
+    }
     // barriers (walls one metre a segment), bumpers, snuffers, rings, geodes
     for (int b = 0; b < w.def.barrierCount; ++b) {
         if (w.barrierHealth[b] <= 0) continue;
@@ -1036,6 +1076,10 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
             streak = 1.0f + 0.35f * float(minv(qr, 3));
         }
         if (w.rank(kUMomentum)) size *= std::sqrt(w.momentumK(i));  // MOMENTUM: it grows as it flies
+        if (const int ch = minv(int(w.s.chain[i]), 10); ch > 0 && w.s.kind[i] == 0) {  // the combo: brighter, a touch bigger
+            col = col * (1.0f + 0.06f * float(ch));
+            size *= 1.0f + 0.02f * float(ch);
+        }
         if (w.s.state[i] & kSsStar) col = {2.6f, 2.0f, 0.8f}, shape = 3, size *= 1.4f;
         if (w.s.state[i] & kSsComet) col = {2.6f, 2.4f, 1.6f}, size = 0.9f;
         if (w.s.state[i] & kSsBurn) col = col * V3{1.2f, 0.85f, 0.6f};
@@ -1251,6 +1295,12 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
             const u32 col = kind == kGEquation ? 0xE8E8FF : gateHurts(kind) ? 0xFF8080 : 0x80FFE0;
             label({w.gateX[g] + w.m.gearOffset, calc ? 2.6f : 0.5f, G.z}, buf, col, maxv(base * 0.8f, size * 0.42f));
         }
+    }
+    for (int f = 0; f < w.def.formulaCount; ++f) {  // each formula row's equation over its first gate, and its prize
+        const FormulaRow& F = w.def.formulas[f];
+        if (F.n < 2 || w.gateGone[F.gates[0]]) continue;
+        std::snprintf(buf, sizeof buf, "%s  BONUS \xC3\x97" "3", F.label);
+        label({w.gateX[F.gates[0]] + w.m.gearOffset, 3.0f, w.def.gates[F.gates[0]].z - 0.6f}, buf, 0xFFE070, base * 0.8f);
     }
     for (int g = 0; g < w.def.geodeCount; ++g) {
         if (w.geodeState[g] != 1) continue;

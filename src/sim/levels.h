@@ -13,7 +13,9 @@ enum Recipe : u8 {
     kRChargeIt, kRCountdown, kRFestivalField, kRDawnLine,
     // the calculator's (2026-11-28)
     kRPlusTimes, kRMinusField, kRSquareCombo, kRHazardSweep, kRAlgebraRows, kRTrapWeave, kRPiPath, kRFactorialVault,
-    kRBoostRush, kRCalculator, kRecipeCount
+    kRBoostRush, kRCalculator,
+    // teach levels (PROGRESSION 7)
+    kRTeachCharge, kRTeachFormula, kRecipeCount
 };
 
 struct BakedRow {

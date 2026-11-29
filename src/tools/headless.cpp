@@ -131,6 +131,9 @@ BakeOut bakeLevel(int n, int iters) {
     const int kind = levelKindOfLocal(local);
     float marginNeed = W.margin * (isHardSpike(local) ? 0.5f : 1.0f);
     marginNeed = maxv(0.05f, marginNeed);
+    // a teach level (PROGRESSION 6) twice the margin: the player must not fail the level that shows something new
+    static const int kTeach[] = {11, 14, 17, 23, 27, 33, 36, 43, 47, 53, 63, 73, 83};
+    for (const int t : kTeach) marginNeed *= n == t ? 2.0f : 1.0f;
     const float noviceNeed = W.novice;
     (void)iters;
     // The search (TS 3.8): the strongest enemy (uScale) at which greedy still wins with the world's margin and the novice
