@@ -70,42 +70,48 @@ i64 formulaEval(int row, i64 r);  // saturating; never below 0
 // integers' end in a few rows and no mountain the bake can size survives one shot (levels 8 and 22 cleared in 5 s).
 constexpr i64 kMaxShotUnits = 1000000;
 
+// The calculator's f on a value x (World::applyMath's twin in doubles); a jackpot stays x (nobody knows what it equals).
+inline double calcModel(int kind, i32 k, double x) {
+    const double cap = x > double(kMaxShotUnits) ? x : double(kMaxShotUnits);
+    double fx = x;
+    switch (kind) {
+        case kGAdd: fx = x + double(k > 1 ? k : 1); break;
+        case kGSub: fx = x - double(k > 1 ? k : 1); break;
+        case kGPow: fx = k >= 3 ? x * x * x : x * x; break;
+        case kGRoot: fx = std::floor(std::sqrt(x)); break;
+        case kGLog: { double r = x; fx = 1.0; while (r >= 10.0) r /= 10.0, fx += 1.0; break; }
+        case kGFact: fx = 1.0; for (int i = 2; i <= int(x < 20.0 ? x : 20.0); ++i) fx *= double(i); break;
+        case kGEquation: {
+            const int row = k < 0 ? 0 : k >= kFormulas ? kFormulas - 1 : k;
+            if (kFormula[row].flavor != kFxOP) fx = double(formulaEval(row, i64(x < 1e15 ? x : 1e15)));
+            break;
+        }
+        default: break;
+    }
+    return fx < cap ? fx : cap;
+}
+
 // What a gate does to a stream along a straight line, for the bots and the sizing: C the shots (a multiplier clones),
-// R each shot's power in units of P. The real gates act shot by shot (World::gates); this is their average.
+// R each shot's power in units of P; their product is the shots' x. The real gates act shot by shot (World::gates);
+// this is their average.
 inline void gateModel(int kind, i32 k, double& C, double& R) {
+    if (kind >= kGAdd && kind <= kGEquation && kind != kGPi) {  // the calculator: x becomes f(x), a gain as more shots
+        const double x = C * R, fx = calcModel(kind, k, x);
+        if (fx >= x) {
+            C *= fx / x;
+        } else {
+            R *= fx / x;
+            if (R < 1.0) { C *= R > 0.0 ? R : 0.02; R = 1.0; }
+        }
+        return;
+    }
     switch (kind) {
         case kGMul: case kGCharge: case kGCountdown: C *= double(k > 1 ? k : 1); break;
         case kGHeavy: R *= double(k > 1 ? k : 1); break;
         case kGDiv: R /= double(k > 1 ? k : 1); if (R < 1.0) { C *= R; R = 1.0; } break;
         case kGReservoir: C *= 1.3; break;
         case kGMystery: C *= 1.5; break;
-        case kGAdd: R += double(k); break;
-        case kGSub: R -= double(k); if (R < 1.0) { C *= R > 0.0 ? R : 0.02; R = 1.0; } break;
-        case kGPow: {
-            const double cap = R > double(kMaxShotUnits) ? R : double(kMaxShotUnits);
-            R = k >= 3 ? R * R * R : R * R;
-            if (R > cap) R = cap;
-            break;
-        }
-        case kGRoot: R = std::floor(std::sqrt(R)); break;
-        case kGLog: { double r = R, d = 1.0; while (r >= 10.0) r /= 10.0, d += 1.0; R = d; break; }
         case kGPi: C *= 3.0; R *= 355.0 / 339.0; break;
-        case kGFact: {
-            double f = 1.0;
-            for (int i = 2; i <= int(R < 20.0 ? R : 20.0); ++i) f *= double(i);
-            const double cap = R > double(kMaxShotUnits) ? R : double(kMaxShotUnits);
-            R = f < cap ? f : cap;
-            break;
-        }
-        case kGEquation: {
-            const int row = k < 0 ? 0 : k >= kFormulas ? kFormulas - 1 : k;
-            if (kFormula[row].flavor == kFxOP) break;  // nobody knows what it equals
-            const i64 in = i64(R < 1e15 ? R : 1e15), cap = in > kMaxShotUnits ? in : kMaxShotUnits;
-            const i64 out = formulaEval(row, in);
-            R = double(out < cap ? out : cap);
-            if (R < 1.0) { C *= R > 0.0 ? R : 0.02; R = 1.0; }
-            break;
-        }
         default: break;
     }
 }

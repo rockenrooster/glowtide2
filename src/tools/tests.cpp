@@ -195,7 +195,7 @@ static void testCalculator() {
     gateModel(kGEquation, 8, Cj, Rj);
     G2_CHECK(Cj == 1 && Rj == 3);
     gateModel(kGEquation, 2, Cj, Rj);
-    G2_CHECK(Rj > 15.9 && Rj < 16.1);
+    G2_CHECK(Cj * Rj > 15.9 && Cj * Rj < 16.1 && Rj == 3);  // (x+1)² of 3: more shots, not heavier ones
     // the model: +3 then X squared is 16 from a fresh shot, the other way round 4
     double C = 1, R = 1;
     gateModel(kGAdd, 3, C, R);
@@ -216,15 +216,16 @@ static void testCalculator() {
     G2_CHECK(w.gateWorking(0));
     for (int t = 0; t < 60; ++t) w.tick(in);
     G2_CHECK(!w.gateWorking(0));
-    // in play: a +3 then an x² on the line: the stream's shots are 1 below, 4 between, 16 above (the owner suspected the
-    // new gates did nothing; a fresh shot of 1 shows no change through x² alone, 1² being 1)
+    // in play: a +3 then an x² across the lane. Each fired wisp's x goes 1, 4, 16, and the gates spread it as a
+    // multiplier does (the owner: "they should spread the bullets just like the multiply gates do"): every shot keeps
+    // power 1 and there are four, then sixteen, times as many a metre
     {
         LevelDef p = bareLane();
         p.P = 1;
         p.gates[0] = Gate{};
-        p.gates[0].z = 8, p.gates[0].hw = 2, p.gates[0].kind = kGAdd, p.gates[0].k = 3;
+        p.gates[0].z = 8, p.gates[0].hw = 4.8f, p.gates[0].kind = kGAdd, p.gates[0].k = 3;
         p.gates[1] = Gate{};
-        p.gates[1].z = 13, p.gates[1].hw = 2, p.gates[1].kind = kGPow, p.gates[1].k = 2;
+        p.gates[1].z = 13, p.gates[1].hw = 4.8f, p.gates[1].kind = kGPow, p.gates[1].k = 2;
         p.gateCount = 2;
         World v;
         v.init(p);
@@ -235,12 +236,13 @@ static void testCalculator() {
         int low = 0, mid = 0, high = 0, wrong = 0;
         for (int i = 0; i < v.s.n; ++i) {
             const float z = v.s.z[i];
-            const i64 want = z < 7.5f ? 1 : (z > 8.5f && z < 12.5f) ? 4 : z > 13.5f ? 16 : -1;
+            const i64 want = z < 7.5f ? 1 : (z > 8.5f && z < 12.5f) ? 4 : (z > 13.5f && z < 20.0f) ? 16 : -1;
             if (want < 0) continue;
             (want == 1 ? low : want == 4 ? mid : high) += 1;
-            wrong += v.s.power[i] != want ? 1 : 0;
+            wrong += (v.s.val[i] != want || v.s.power[i] != 1) ? 1 : 0;
         }
-        G2_CHECK(low > 0 && mid > 0 && high > 0 && wrong == 0);
+        const float dLow = float(low) / 6.5f, dMid = float(mid) / 4.0f, dHigh = float(high) / 6.5f;  // shots a metre
+        G2_CHECK(low > 0 && wrong == 0 && dMid > 2.5f * dLow && dHigh > 2.5f * dMid);
     }
     // a blinker: there 1-2 s, then every 3 s again
     Gate blink;

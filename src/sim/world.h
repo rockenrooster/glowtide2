@@ -48,6 +48,8 @@ struct Shots {
     float *tx = nullptr, *tz = nullptr;  // a lob's landing point, a homing shot's target, an orb's life
     i64 *power = nullptr;
     i64 *power0 = nullptr;  // its power when fired or cloned (SHRAPNEL's fragments)
+    i64 *val = nullptr;     // its x for the calculator: the units of P its fired wisp has grown to (every gate's
+                            // factor multiplies it; a calculator gate makes it f(x) by spreading the shot)
     u64 *bits = nullptr;    // gates passed
     u32 *flags = nullptr;   // ShotFlag of its kind
     u16 *state = nullptr;   // ShotState

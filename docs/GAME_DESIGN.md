@@ -120,10 +120,13 @@ gate, inherited by clones; G1 5.4's crossing test). Beams (railgun) split at gat
 | Countdown | ×k ↓ | Starts ×k; every 100 shots through it lowers it by 1, down to ×2 | k 20-50 | World 6 |
 
 **The calculator's keys** (the owner, 2026-11-28: "addition subtraction, powers, logs, square roots, pi … even algebra
-gates"). They act on each shot's power in units of `P` (r = power / P), so their order on a line matters (+3 then x² is
-16 from a fresh shot; x² then +3 is 4). Root, log, power and factorial leave a shot weaker than one unit alone (the root
-of 1 is 1: they only bite a shot something made stronger). Labels use a lowercase x; algebra is drawn smaller; every
-label shrinks to fit its gate.
+gates"). Every shot carries an x: the units of `P` its fired wisp has grown to (1 when fired; a ×k, a heavy or a ÷
+gate multiplies or divides it too). A calculator gate makes x into f(x), and like a multiplier it spreads the shot
+(the owner: "they should spread the bullets just like the multiply gates do"): a gain becomes f(x)/x shots fanned out
+(at most a ×50's burst, the rest as power), a loss weakens the shot by f(x)/x; a fraction rounds by the shot's own
+seed, so it comes out exact on average. So the order on a line matters (+3 then x² is 16 shots from one fresh wisp; x²
+then +3 is 4), and x² after ×2 ×2 ×2 is 64. Labels use a lowercase x; equations are drawn smaller; every label shrinks
+to fit its gate.
 
 | Kind | Label | Rule | Colour | From (campaign level) |
 |---|---|---|---|---|
@@ -474,7 +477,7 @@ Treasure walls, Hopscotch, The narrows, Dawn line, The long walk, Two towers, Fe
 | Mind the minus | Each row a multiplier, a +N and a −N in a new order: weave |
 | Square it | +N gates, then an x² on that line, then multipliers; a minus trap between the lines |
 | Sweepers | Terraces, and bad gates that sweep in for a few seconds |
-| Algebra | Rows of equations, one good in each: which is best depends on the power the line has gathered |
+| Algebra | Multipliers build x, then equation rows (one in the hand-made eighth, two later), one good in each: which is best depends on the x the line has gathered |
 | Trap field | Narrow minus, ÷ and trap-equation gates across each row; one safe multiplier that moves row to row |
 | Pi road | ×π up one side, ×3 with a divider up the other |
 | The factorial | +N gates feed an x! behind a wall |

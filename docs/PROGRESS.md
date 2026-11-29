@@ -60,8 +60,17 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   power 10, 100, 1000, so a +3 left it looking the same, and x², x³, x!, √ and LOG leave a fresh shot of 1 at 1 (1² is
   1). Now each calculator gate floats its answer up a few times a second ("4" after +3, "16" after x², a red "0" when
   a trap snuffs a shot) and a wisp swells with every doubling of its power; the Calculator recipe's lone x² (nothing
-  below it powered its column) became an equation that works on any shot. A unit test fires a stream through +3 then
-  x² and finds every shot 1, 4 and 16 in turn (2,576 checks in all).
+  below it powered its column) became an equation that works on any shot.
+- **The calculator spreads the stream** (the owner: "they should spread the bullets just like the multiply gates
+  do"): every shot carries an x, the units its fired wisp has grown to (multipliers grow it too), and a calculator
+  gate turns x into f(x) by fanning the shot out into f(x)/x shots through the multiplier's own cloning (at most a
+  ×50 burst, the rest as power); a loss weakens it instead. +3 on a fresh wisp is four wisps, x² after ×2 ×2 ×2 is
+  64. The bots' and the sizing's model reads x as count × power. A unit test fires through +3 then x² and finds every
+  shot at power 1 with x 1, 4 and 16, four then sixteen times as many a metre (2,576 checks in all). The Algebra
+  recipe now builds x with multipliers first and keeps its equations to the top row or two (chained squares had grown
+  level 8's glooms to 1,093 HP), and the first ten levels keep every gloom at 1 HP whatever the stream. Levels 1-100
+  baked again (100 of 100, about 9 minutes now that the streams are bigger); Titan 60 is the bake's own row again
+  (the novice wins 6 of 6, greedy in about 111 s of its 120); ENDLESS 8 of 8 past stage 20.
 - **Different levels one after another** (the owner: the first ten "feel very samey"): ten new recipes (GD 12.4); the
   first ten levels are each their own (Funnel, Plus or times, Stagger, Mind the minus, Square it, Sweepers, The vault,
   Algebra, Trap field, The calculator); after them a hash picks a recipe and never the level before's. Hazards come in
@@ -75,9 +84,10 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   100 of 100 accepted in 155 s (the first try rejected 44, a trap field the novice could not thread, and 55, a
   gauntlet whose fixed waves greedy could not beat at any strength: trap fields got narrower traps, and weak enemies
   now come as smaller waves); the first ten again with the 48-a-second flow; baked again after the temporary gates (100
-  of 100, 136 s). Titan 60 is set by hand (u 0.02, h 0.08: `titantune` only asks greedy to win, and its pick left the
-  novice winning 1 of 3; its last phase walks DUSKMAW down the lane with twelve skitters): the novice wins 10 of 10,
-  greedy in about 26 s. ENDLESS stage scales regenerated. ENDLESS lost a run on stage 1 (a swarm walked a stream down the lane
+  of 100, 136 s). Build 24 set Titan 60 by hand (u 0.02, h 0.08: `titantune` only asks greedy to win, and its pick
+  left the novice winning 1 of 3; its last phase walks DUSKMAW down the lane with twelve skitters); with the spreading
+  calculator the bake's own row does better (below). After any bake, check the novice on 60. ENDLESS stage scales
+  regenerated. ENDLESS lost a run on stage 1 (a swarm walked a stream down the lane
   before its equations): a stage now sizes its enemy on the stream 40% up the lane, not 60%; eight drafter runs all
   pass stage 20 (they end at 23-37). Levels 101-600 keep their old rows and are not balanced for the new gates.
 - **No more festivals** (the owner: "get rid of the geode levels that are meaningless"): each world's locals 5 and 35

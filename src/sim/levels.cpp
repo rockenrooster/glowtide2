@@ -548,8 +548,18 @@ void buildRecipe(Gen& g, int recipe, int rows) {
                 addHazard(g, z[0] + (z[rows - 1] - z[0]) * (0.2f + 0.3f * float(k)) + 1.5f, d.targetT * (0.12f + 0.25f * float(k)), 7.0f);
             break;
         }
-        case kRAlgebraRows: {  // Algebra: rows of equations, one good in each; which is best turns on the line's power
+        case kRAlgebraRows: {  // Algebra: multipliers build x, then rows of equations, one good in each: which is best
+                               // turns on the x the line has gathered (one equation row in the hand-made eighth, two
+                               // later: squares row on row grow past any enemy the lane can hold)
+            const int eqRows = d.handMade ? 1 : 2;
             for (int r = 0; r < rows; ++r) {
+                if (r < rows - eqRows) {
+                    for (int c = 0; c < 2; ++c) {
+                        const int k = pickMul(g, 0.2f);
+                        addGate(d, z[r], c ? 2.3f : -2.3f, hwFor(kGMul, k, g.rng), kGMul, k);
+                    }
+                    continue;
+                }
                 const int n = 2 + (g.rng.f01() < 0.3f ? 1 : 0);
                 const int good = int(g.rng.next() % u32(n));
                 for (int c = 0; c < n; ++c) {
@@ -909,7 +919,8 @@ void sizeLevel(LevelDef& d, float uScale, float hScale) {
     const double light = E / maxv(0.5, count + waveRate) / double(d.P);
     if (light < 1.0)
         for (int w = 0; w < d.waveCount; ++w) d.waves[w].count = u8(maxv(1, int(double(d.waves[w].count) * maxv(0.2, light) + 0.5)));
-    const double U = maxv(double(d.P), E / maxv(0.5, count + waveRate));
+    // The first ten: every gloom one shot, whatever the stream (the owner's 1 HP); the flow's cap bounds their strength.
+    const double U = d.handMade ? double(d.P) : maxv(double(d.P), E / maxv(0.5, count + waveRate));
     d.U = i64(minv(U, 4.0e17));
     double H = (1.0 - double(fight)) * out * double(d.targetT) * 0.6 * double(hScale);
     if (d.kind == kFortress) H *= 1.1;

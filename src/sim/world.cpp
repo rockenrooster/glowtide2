@@ -203,7 +203,7 @@ i64 formulaEval(int row, i64 r) {
 World::~World() {
     if (!allocated_) return;
     delete[] s.x; delete[] s.z; delete[] s.xp; delete[] s.zp; delete[] s.vx; delete[] s.vz; delete[] s.z0;
-    delete[] s.tx; delete[] s.tz; delete[] s.power; delete[] s.power0; delete[] s.bits; delete[] s.flags; delete[] s.state;
+    delete[] s.tx; delete[] s.tz; delete[] s.power; delete[] s.power0; delete[] s.val; delete[] s.bits; delete[] s.flags; delete[] s.state;
     delete[] s.kind; delete[] s.aux; delete[] s.hits; delete[] s.chain; delete[] s.seed; delete[] s.born; delete[] s.lastEnemy;
     delete[] e.x; delete[] e.z; delete[] e.xp; delete[] e.zp; delete[] e.vx; delete[] e.push; delete[] e.timer; delete[] e.phase;
     delete[] e.height; delete[] e.chill; delete[] e.frozen; delete[] e.burnT; delete[] e.acidT; delete[] e.speedMul;
@@ -217,7 +217,7 @@ World::~World() {
 void World::allocate() {
     const int S = kMaxShots, E = kMaxEnemies;
     allocArr(s.x, S); allocArr(s.z, S); allocArr(s.xp, S); allocArr(s.zp, S); allocArr(s.vx, S); allocArr(s.vz, S);
-    allocArr(s.z0, S); allocArr(s.tx, S); allocArr(s.tz, S); allocArr(s.power, S); allocArr(s.power0, S); allocArr(s.bits, S);
+    allocArr(s.z0, S); allocArr(s.tx, S); allocArr(s.tz, S); allocArr(s.power, S); allocArr(s.power0, S); allocArr(s.val, S); allocArr(s.bits, S);
     allocArr(s.flags, S); allocArr(s.state, S); allocArr(s.kind, S); allocArr(s.aux, S); allocArr(s.hits, S); allocArr(s.chain, S);
     allocArr(s.seed, S); allocArr(s.born, S); allocArr(s.lastEnemy, S);
     allocArr(e.x, E); allocArr(e.z, E); allocArr(e.xp, E); allocArr(e.zp, E); allocArr(e.vx, E); allocArr(e.push, E);
@@ -465,35 +465,29 @@ bool World::gateWorking(int g) const {
     return !gateGone[g] && tickCount >= gateOffUntil[g] && !(gateSabotage[g] >= 0 && gateSabMode[g] == 1);
 }
 
-// A calculator gate on one shot's power (GateKind's note). A shot weaker than a unit passes the raising and reshaping
-// gates unchanged (they work on whole units).
-i64 World::applyMath(int kind, int g, i64 p) const {
-    const i64 P = maxv<i64>(1, def.P);
+// A calculator gate on a shot's x (Shots::val, in units of P; GateKind's note): f(x). A raising gate makes at most
+// max(kMaxShotUnits, x) (level.h).
+i64 World::applyMath(int kind, int g, i64 x) const {
     const Gate& G = def.gates[g];
-    const i64 r = maxv<i64>(1, p / P);
-    if (p < P && (kind == kGPow || kind == kGRoot || kind == kGLog || kind == kGFact || kind == kGEquation)) return p;
-    const i64 cap = maxv(kMaxShotUnits, r);  // what a raising gate can make of it (level.h)
+    x = maxv<i64>(1, x);
+    const i64 cap = maxv(kMaxShotUnits, x);
     switch (kind) {
-        case kGAdd: return satAdd(p, satMul(P, maxv(1, G.k)));
-        case kGSub: return maxv<i64>(0, p - satMul(P, maxv(1, G.k)));
+        case kGAdd: return minv(satAdd(x, maxv(1, G.k)), cap);
+        case kGSub: return maxv<i64>(0, x - maxv(1, G.k));
         case kGPow: {
-            i64 out = r;
-            for (int e = 1; e < clampv(G.k, 2, 3); ++e) out = satMul(out, r);
-            return satMul(minv(out, cap), P);
+            i64 out = x;
+            for (int e = 1; e < clampv(G.k, 2, 3); ++e) out = satMul(out, x);
+            return minv(out, cap);
         }
-        case kGRoot: return satMul(maxv<i64>(1, i64(std::sqrt(double(r)))), P);
+        case kGRoot: return maxv<i64>(1, isqrt(x));
         case kGLog: {
-            i64 q = r, d = 1;
+            i64 q = x, d = 1;
             while (q >= 10) q /= 10, ++d;
-            return satMul(d, P);
+            return d;
         }
-        case kGFact: {
-            i64 f = 1;
-            for (i64 k = 2; k <= minv<i64>(r, 20); ++k) f = satMul(f, k);
-            return satMul(minv(f, cap), P);
-        }
-        case kGEquation: return satMul(minv(formulaEval(clampv(G.k, 0, kFormulas - 1), r), cap), P);
-        default: return p;
+        case kGFact: return minv(factorial(x), cap);
+        case kGEquation: return minv(formulaEval(clampv(G.k, 0, kFormulas - 1), x), cap);
+        default: return x;
     }
 }
 
@@ -693,6 +687,7 @@ int World::emitShot(float x, float z, i64 power, int kind, u32 sflags, float spe
     }
     if (rank(kUPhasing)) s.aux[i] = u8(kUpgrades[kUPhasing].rate[ri(kUPhasing)]);
     if (time() < rallyUntil && kind == 0) s.state[i] |= kSsRally;
+    s.val[i] = maxv<i64>(1, s.power[i] / maxv<i64>(1, def.P));
     return i;
 }
 
@@ -885,6 +880,7 @@ void World::gates() {
                 s.power[i] = total / d;
                 gateCarry[g] = total % d;
                 if (s.power[i] <= 0) ++snuffed[g];
+                s.val[i] = maxv<i64>(1, s.val[i] / d);
                 s.chain[i] = 0;
                 ++passes[g];
                 passX[g] += s.x[i];
@@ -895,43 +891,65 @@ void World::gates() {
                 passX[g] += s.x[i];
                 continue;  // it pours while touched (below)
             }
-            if (kind >= kGAdd && kind <= kGEquation && kind != kGPi) {  // the calculator
-                const i64 before = s.power[i];
-                i64 after = applyMath(kind, g, before);
-                if (gold) after = after < before ? before : satMul(after, 2);  // GOLDEN TOUCH: no harm, twice the good
-                s.power[i] = after;
-                if (after > before) produced += after - before;
-                if (after <= 0) ++snuffed[g];
+            // The calculator (the owner, 2026-11-28: "they should spread the bullets just like the multiply gates do"):
+            // x, the shot's value, becomes f(x). A gain spreads the shot into f(x)/x shots (the cloning below fans
+            // them); a loss weakens it by f(x)/x. A fraction rounds up or down by the shot's own seed, so the shares
+            // come out exact on average.
+            int calcK = 0;
+            if (kind >= kGAdd && kind <= kGEquation && kind != kGPi) {
+                const i64 x = maxv<i64>(1, s.val[i]);
+                i64 fx = applyMath(kind, g, x);
+                if (gold) fx = fx < x ? x : satMul(fx, 2);  // GOLDEN TOUCH: no harm, twice the good
+                mathOut[g] = fx;
+                mathDown[g] = fx < x ? 1 : 0;
                 if (gateHurts(kind)) s.chain[i] = 0;
-                mathOut[g] = after / maxv<i64>(1, def.P);
-                mathDown[g] = after < before ? 1 : 0;
-                ++passes[g];
-                passX[g] += s.x[i];
-                continue;
+                auto share = [&](i64 num) { return num / x + (satMul(i64(s.seed[i]), x) / 256 < num % x ? 1 : 0); };
+                s.val[i] = maxv<i64>(1, fx);
+                if (fx < x) {
+                    s.power[i] = fx > 0 ? share(satMul(s.power[i], fx)) : 0;
+                    if (s.power[i] <= 0) ++snuffed[g];
+                } else {
+                    const i64 copies = share(fx);
+                    if (copies >= 2) {
+                        calcK = int(minv<i64>(copies, 50));  // at most a x50's burst; the rest becomes power
+                        if (copies > 50) s.power[i] = maxv<i64>(1, satMul(s.power[i], copies) / 50);
+                    }
+                }
+                if (!calcK) {
+                    ++passes[g];
+                    passX[g] += s.x[i];
+                    continue;
+                }
             }
             if (kind == kGHeavy) {
                 int k = G.k + (kindle >= 3 ? 1 : 0);
                 if (gold) k *= 2;
                 s.power[i] = satMul(s.power[i], k);
+                s.val[i] = satMul(s.val[i], k);
                 produced += s.power[i] - s.power[i] / k;
                 ++passes[g];
                 passX[g] += s.x[i];
                 continue;
             }
-            // Multiply (also a purified divider, a charging or a counting-down gate).
-            int k = (kind == kGCharge || kind == kGCountdown) ? gateK[g] : (gateKind[g] == kGDiv ? 2 : kind == kGPi ? 3 : G.k);
-            if (kind == kGPi) s.power[i] = maxv<i64>(1, satMul(s.power[i], 355) / 339);  // x pi: three of them, each pi/3
-            if (kind == kGCharge) gateFill[g] += s.power[i];
-            if (kind == kGCountdown) ++gateFill[g];
-            if (kindle) k = int(std::ceil(float(k) * kUpgrades[kUKindle].power[minv(2, kindle - 1)]));
-            if (gold) k *= 2;
-            if (s.state[i] & kSsRally) {
-                k += 1;
-                s.state[i] &= u16(~kSsRally);
-            }
-            if (chainRank) {
-                s.chain[i] = u8(minv(250, s.chain[i] + 1));
-                if (s.chain[i] >= 2) s.power[i] = scaleP(s.power[i], 1.0f + kUpgrades[kUChainlink].power[minv(2, chainRank - 1)] * over(kUChainlink));
+            // Multiply (also a purified divider, a charging or a counting-down gate, and a calculator's spread).
+            int k = calcK;
+            if (!calcK) {
+                k = (kind == kGCharge || kind == kGCountdown) ? gateK[g] : (gateKind[g] == kGDiv ? 2 : kind == kGPi ? 3 : G.k);
+                if (kind == kGPi) s.power[i] = maxv<i64>(1, satMul(s.power[i], 355) / 339);  // x pi: three of them, each pi/3
+                if (kind == kGCharge) gateFill[g] += s.power[i];
+                if (kind == kGCountdown) ++gateFill[g];
+                if (kindle) k = int(std::ceil(float(k) * kUpgrades[kUKindle].power[minv(2, kindle - 1)]));
+                if (gold) k *= 2;
+                if (s.state[i] & kSsRally) {
+                    k += 1;
+                    s.state[i] &= u16(~kSsRally);
+                }
+                if (chainRank) {
+                    s.chain[i] = u8(minv(250, s.chain[i] + 1));
+                    if (s.chain[i] >= 2) s.power[i] = scaleP(s.power[i], 1.0f + kUpgrades[kUChainlink].power[minv(2, chainRank - 1)] * over(kUChainlink));
+                }
+                k = maxv(1, k);
+                s.val[i] = kind == kGPi ? maxv<i64>(1, satMul(s.val[i], 355) / 113) : satMul(s.val[i], k);
             }
             k = maxv(1, k);
             const i64 p = s.power[i];
@@ -963,6 +981,7 @@ void World::gates() {
                 s.tz[n] = s.tz[i];
                 s.power[n] = p;
                 s.power0[n] = p;
+                s.val[n] = s.val[i];
                 s.bits[n] = s.bits[i];
                 s.flags[n] = s.flags[i];
                 s.state[n] = s.state[i];
@@ -1279,7 +1298,7 @@ void World::removeDeadShots() {
         if (s.power[i] <= 0 || s.z[i] < -2.0f) continue;
         if (o != i) {
             s.x[o] = s.x[i]; s.z[o] = s.z[i]; s.xp[o] = s.xp[i]; s.zp[o] = s.zp[i]; s.vx[o] = s.vx[i]; s.vz[o] = s.vz[i];
-            s.z0[o] = s.z0[i]; s.tx[o] = s.tx[i]; s.tz[o] = s.tz[i]; s.power[o] = s.power[i]; s.power0[o] = s.power0[i];
+            s.z0[o] = s.z0[i]; s.tx[o] = s.tx[i]; s.tz[o] = s.tz[i]; s.power[o] = s.power[i]; s.power0[o] = s.power0[i]; s.val[o] = s.val[i];
             s.bits[o] = s.bits[i]; s.flags[o] = s.flags[i]; s.state[o] = s.state[i]; s.kind[o] = s.kind[i]; s.aux[o] = s.aux[i];
             s.hits[o] = s.hits[i]; s.chain[o] = s.chain[i]; s.seed[o] = s.seed[i]; s.born[o] = s.born[i]; s.lastEnemy[o] = s.lastEnemy[i];
         }
