@@ -162,6 +162,11 @@ Rect hudPulseRect(const Layout& L) {
     return {L.left() + L.px(14), L.bottom() - L.px(118) - s, s, s};
 }
 
+Rect hudChargeRect(const Layout& L) {
+    const Rect p = hudPulseRect(L);
+    return {p.x, p.y - L.px(14) - p.h, p.w, p.h};
+}
+
 Rect hudTrayChip(const Layout& L, int i) {
     // Three a row from the right, rows stacking upward over the gesture inset.
     const float s = L.px(46), gap = L.px(6);

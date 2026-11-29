@@ -76,6 +76,7 @@ enum PowerUpId : u8 {
     kPwComets, kPwNoTraps, kPwCalc2, kPwPurify, kPwChainlink, kPwShrapnel, kPwMomentum, kPwWave, kPwNova, kPwMagnet,
     kPwCannon, kPwTungsten, kPwFrostLance, kPwScatter, kPwGlaive, kPwArc, kPwRocket, kPwSaw, kPwRailgun, kPwMortar,
     kPwPlasma, kPwMeteor, kPwAirstrike, kPwTidal, kPwBlackHole, kPwSentry, kPwDrones, kPwKnights, kPwOverdrive, kPwFrenzy,
+    kPwTurbo, kPwDrift,  // the owner: "some power-ups can make bullets 4x speed or 0.5x speed"
     kPowerUps
 };
 struct PowerUpDef {

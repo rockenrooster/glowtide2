@@ -145,6 +145,21 @@ void Game::drawPlayHud() {
         if (ready > 0) uiBatch_.rect(pb.cx(), pb.cy(), pb.w * 0.62f, pb.w * 0.62f, pb.w * 0.31f, rgba(0xFFF0A0, u8(90 * ready)));
         uiBatch_.text("PULSE", pb.cx(), pb.cy(), layout_.px(13), rgba(c >= 1.0f ? kWhite : kMuted), rgba(kInk), layout_.px(2), Align::Center);
     }
+    if (w.def.overcharge) {  // OVERCHARGE: held, the fire stops and charges (the ring fills); let go, the comet
+        const Rect cb = hudChargeRect(layout_);
+        ui_.button("#CHARGE", cb, Ui::kRound);
+        const float c = clampv(w.bankT / 3.0f, 0.0f, 1.0f);
+        const int segs = 24;
+        for (int k = 0; k < segs; ++k) {
+            if (float(k) / float(segs) >= c) break;
+            const float a = -1.5708f + 6.2832f * (float(k) + 0.5f) / float(segs);
+            uiBatch_.rectRotated(cb.cx() + std::cos(a) * cb.w * 0.47f, cb.cy() + std::sin(a) * cb.w * 0.47f, layout_.px(7), layout_.px(4),
+                                 layout_.px(1.5f), a + 1.5708f, rgba(c >= 1.0f ? 0xFFF0A0 : 0xFFB040));
+        }
+        const bool held = ui_.holding("#CHARGE");
+        uiBatch_.text(held && c >= 1.0f ? "LET GO" : "CHARGE", cb.cx(), cb.cy(), layout_.px(12), rgba(held ? kInk : kWhite),
+                      rgba(held ? kWhite : kInk), layout_.px(2), Align::Center);
+    }
     if (w.comboShown >= 2) {  // the combo: its count and the damage it adds, over the tide
         char cb[32];
         std::snprintf(cb, sizeof cb, "COMBO %d  \xC3\x97%.1f", w.comboShown, double(1.0f + 0.1f * float(minv(w.comboShown, 10))));
@@ -205,7 +220,7 @@ void Game::drawCards() {
             if (c.id >= 20) {  // a mechanic (PROGRESSION 2)
                 static const char* const kNames[] = {"PULSE", "OVERCHARGE", "FORMULA ROWS"};
                 static const char* const kLines[] = {"TAP WITH A SECOND FINGER (OR THE BUTTON): A WAVE CLEARS THE LOW LANE",
-                                                     "HOLD STILL TO BANK YOUR FIRE, MOVE TO LOOSE A COMET",
+                                                     "HOLD CHARGE: YOUR FIRE STOPS AND CHARGES. LET GO: ONE BIG COMET",
                                                      "THROUGH A WHOLE ROW IN ORDER: THREE TIMES AS HARD"};
                 const int m = clampv(int(c.id) - 20, 0, 2);
                 header = "NEW";
@@ -996,6 +1011,7 @@ bool Game::setupPicture(const char* name) {
         if (!std::strcmp(name, "showcase")) {
             static const u8 kBuild[] = {kUTwinLantern, kUCannon, kUSentry, kUTesla, kURocket, kUGolem, kUKnights, kUDrones};
             for (u8 u : kBuild) world_.grant(u);
+            world_.grant(kUTwinLantern), world_.grant(kUTwinLantern);  // TWIN LANTERN III: the arms on both sides
             world_.eventCount = 0;
             trayCount_ = 0;
             for (u8 u : kBuild)

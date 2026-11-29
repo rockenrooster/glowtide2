@@ -28,6 +28,11 @@ struct BakedRow {
 const char* recipeName(int r);
 int levelKindOfLocal(int local);
 bool isHardSpike(int local);
+// A headline's teach level (PROGRESSION 2: PULSE 11, OVERCHARGE 14, formula rows 17, bombs 23 ...).
+bool isTeachLevel(int number);
+// The difficulty curve (PROGRESSION 6): the share of the best play's shots a player can miss on this level and still
+// win. The bake sizes each level past the tutorial to it.
+float levelSlack(int number);
 
 // Level `number` (1, 2, ...). `seedOverride` != 0 lays it out with that seed instead of the baked one (the bake's search).
 LevelDef makeLevel(int number, u32 seedOverride = 0, const BakedRow* row = nullptr);

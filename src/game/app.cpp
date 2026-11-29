@@ -512,6 +512,8 @@ void App::handleEvent(const SDL_Event& e) {
                 case SDLK_D:
                 case SDLK_RIGHT: game_.key(Key::Right, down); break;
                 case SDLK_SPACE: game_.key(Key::Fire, down); break;
+                case SDLK_LSHIFT:
+                case SDLK_RSHIFT: game_.key(Key::Charge, down); break;
                 case SDLK_F1: game_.key(Key::Debug, down); break;
                 default: break;
             }

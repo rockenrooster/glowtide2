@@ -51,6 +51,7 @@ struct RunOptions {
     float giveAt = 0;
     int giveCore = 0;           // ... or as soon as the core falls to this (a blessing is taken when it is needed)
     bool noUpgrades = false;    // geodes and rings never open (podless's view of the world)
+    float miss = 0;             // the share of the lantern's wisps lost (PROGRESSION 6: the difficulty curve)
 };
 
 RunResult runLevel(const LevelDef& d, const RunOptions& o, World* scratch = nullptr);

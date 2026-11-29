@@ -225,7 +225,6 @@ void Game::loadDef(const LevelDef& d, u64 noise) {
     bannerSubNow_[0] = 0;
     bannerLeft_ = 0;
     cardCount_ = 0;
-    cardSlow_ = 0;
     trayCount_ = 0;
     for (float& p : trayPunch_) p = 0;
     for (HudState::Fly& f : fly_) f.t = 1;
@@ -746,6 +745,7 @@ void Game::key(Key k, bool down) {
             keyFire_ = down;
             if (down && screen_ == Screen::Home) startPlaying();
             break;
+        case Key::Charge: keyCharge_ = down; break;
         case Key::Debug:
             if (down) debugReadout_ = !debugReadout_;
             break;
@@ -772,16 +772,18 @@ void Game::tick() {
     const bool ticking = mode_ == Mode::BenchFlood || (worldTicks_ && screen_ == Screen::Play);
     if (!ticking) {
         lastTick_ = 0;
+        simSpeed_ = 0;
         return;
     }
-    // Time runs slower after RESUME (0.5 s ramp), in a hit-stop or the fall's slow motion, and while a card shows.
+    // Time runs slower after RESUME (0.5 s ramp) and in a hit-stop or the fall's slow motion; never for a card (the
+    // owner: the hints slowed the game "like it's not on purpose"). The render follows the slower clock (update).
     float speed = 1.0f;
     if (resumeRamp_ < 1.0f) {
         resumeRamp_ = minv(1.0f, resumeRamp_ + 1.0f / 30.0f);
         speed *= resumeRamp_;
     }
     speed *= view_.timeScale();
-    if (cardSlow_ > 0 && !useBot_ && mode_ == Mode::Play) speed *= 0.3f;
+    simSpeed_ = speed;
     if (speed < 0.999f) {
         tickBudget_ += speed;
         if (tickBudget_ < 1.0f) {
@@ -802,6 +804,7 @@ void Game::tick() {
         in.aimX = target_;
         in.firing = fingerCount_ > 0 || keyFire_ || save_.autoFire;
         in.ability = pulseQueued_;
+        in.charge = keyCharge_ || ui_.holding("#CHARGE");  // OVERCHARGE: while held
     }
     pulseQueued_ = false;
     if (in.firing) ++firingTicks_;
@@ -918,7 +921,10 @@ void Game::frameShown(float intervalSeconds) {
 
 // ---- the frame ---------------------------------------------------------------------------------------------------
 void Game::update(float dt, float alpha) {
-    alpha_ = alpha;
+    // The render's interpolation between the last two ticks. In slow motion the world ticks every few frames: follow
+    // its own clock (the budget toward the next tick) or it shows the same tick for frames and then jumps, which reads
+    // as a frame-rate drop; held (paused, a result), the last tick as it is.
+    alpha_ = simSpeed_ <= 0.0f ? 1.0f : simSpeed_ < 0.999f ? clampv(tickBudget_ + alpha * simSpeed_, 0.0f, 1.0f) : alpha;
     frameMs_ = frameMs_ * 0.9f + dt * 1000.0f * 0.1f;
     if (mode_ == Mode::Debug) return;
     screenTime_ += dt;
@@ -936,13 +942,10 @@ void Game::update(float dt, float alpha) {
         --bannerQueued_;
         bannerLife_ = bannerLeft_ = bannerSubNow_[0] ? 1.8f : 1.1f;
     }
-    // Cards: one at a time, 2.6 s each; the first 1.2 s at 30% speed.
+    // Cards: one at a time, 2.6 s each, the game at full speed under them.
     if (cardCount_ > 0 && (screen_ == Screen::Play || screen_ == Screen::Home)) {
         if (screen_ == Screen::Play) {
-            if (cards_[0].t == 0) {
-                cardSlow_ = 1.2f;
-                feedback_.card();
-            }
+            if (cards_[0].t == 0) feedback_.card();
             cards_[0].t += dt;
             if (cards_[0].t >= 2.6f) {
                 for (int i = 1; i < cardCount_; ++i) cards_[i - 1] = cards_[i];
@@ -951,7 +954,6 @@ void Game::update(float dt, float alpha) {
             }
         }
     }
-    cardSlow_ = maxv(0.0f, cardSlow_ - dt);
     for (HudState::Fly& f : fly_) f.t = minv(1.0f, f.t + dt / 0.45f);
     for (float& p : trayPunch_) p = maxv(0.0f, p - dt / 0.3f);
     coreFlash_ = maxv(0.0f, coreFlash_ - dt * 1.8f);

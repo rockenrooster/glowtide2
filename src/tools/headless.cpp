@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -26,6 +27,7 @@ struct Opt {
     int level = 1, from = 1, to = 10, seeds = 1, jobs = 4, iters = 6, upgrade = 0, stage = 1;
     int bot = kBotGreedy;
     float scale = 1.0f;
+    float miss = 0;  // run, trace: the share of the lantern's wisps lost (PROGRESSION 6)
     float u = 0, h = 0;  // trace: the bake's scales to try (0: the table's)
     bool endless = false;  // trace: an ENDLESS stage (--stage, --seed) instead of a campaign level
     const char* out = nullptr;
@@ -62,6 +64,7 @@ bool parse(int argc, char** argv, Opt& o) {
         else if (!std::strcmp(k, "--upgrade")) o.upgrade = std::atoi(take());
         else if (!std::strcmp(k, "--stage")) o.stage = std::atoi(take());
         else if (!std::strcmp(k, "--scale")) o.scale = float(std::atof(take()));
+        else if (!std::strcmp(k, "--miss")) o.miss = float(std::atof(take()));
         else if (!std::strcmp(k, "--u")) o.u = float(std::atof(take()));
         else if (!std::strcmp(k, "--endless")) o.endless = true;
         else if (!std::strcmp(k, "--list")) o.list = take();
@@ -88,7 +91,8 @@ void describe(const LevelDef& d) {
     std::printf("level %d (world %d local %d) %s, %s, mountain %s, recipe %s, plan %d, len %.0f, T %.0f s\n", d.number, d.world + 1,
                 d.local, kindName(d.kind), kWorldDefs[d.world].name, kMountains[d.mountain].name, recipeName(d.recipe), d.plan, d.len,
                 d.targetT);
-    std::printf("  P %lld U %lld H %lld, base flow %.1f/s\n", (long long)d.P, (long long)d.U, (long long)d.H, d.baseFlow);
+    std::printf("  P %lld U %lld H %lld, base flow %.1f/s, slack %.2f\n", (long long)d.P, (long long)d.U, (long long)d.H, d.baseFlow,
+                d.stage > 0 ? 0.0f : levelSlack(d.number));
     for (int g = 0; g < d.gateCount; ++g) {
         const Gate& G = d.gates[g];
         std::printf("  gate %2d z %5.1f x %5.1f hw %.2f %s k %d motion %d", g, G.z, G.cx, G.hw, gateKindName(G.kind), G.k, G.motion);
@@ -119,6 +123,8 @@ void printRun(const LevelDef& d, const RunResult& r, int policy) {
 struct BakeOut {
     BakedRow row{0, 1, 1, 0};
     float greedyT = 0, margin = 0, novice = 0;
+    float slack = 0;
+    int looser = -1;  // past the tutorial: greedy still wins with 15 points more of its shots missed (1), or not (0)
     int core = 0;
     int tries = 0;
 };
@@ -131,13 +137,16 @@ BakeOut bakeLevel(int n, int iters) {
     const int kind = levelKindOfLocal(local);
     float marginNeed = W.margin * (isHardSpike(local) ? 0.5f : 1.0f);
     marginNeed = maxv(0.05f, marginNeed);
-    // a teach level (PROGRESSION 6) twice the margin: the player must not fail the level that shows something new
-    static const int kTeach[] = {11, 14, 17, 23, 27, 33, 36, 43, 47, 53, 63, 73, 83};
-    for (const int t : kTeach) marginNeed *= n == t ? 2.0f : 1.0f;
     const float noviceNeed = W.novice;
+    // Past the tutorial (PROGRESSION 6; the owner, 2026-11-28: "only beatable while missing 20% or lower of most optimal
+    // shots"): the level's slack on the difficulty curve. Greedy, the strongest bot, must win two runs in three with that
+    // share of its wisps missed; the strongest such enemy is the level's.
+    const bool tutorial = n <= 10;
+    const float slack = levelSlack(n);
+    best.slack = slack;
     (void)iters;
-    // The search (TS 3.8): the strongest enemy (uScale) at which greedy still wins with the world's margin and the novice
-    // wins its share of seeds; then the mountain's health (hScale) so greedy finishes near 0.9 T.
+    // The search (TS 3.8): the strongest enemy (uScale) that still passes; then the mountain's health (hScale) so greedy
+    // finishes near 0.9 T (the tutorial) or 0.8 T (past it: missing its slack, about T).
     for (int attempt = 0; attempt < 3; ++attempt) {
         BakedRow row{attempt ? u32(hash64(u64(n) * 31u + u64(attempt))) : 0u, 1.0f, 1.0f, 0};
         float novice = 0;
@@ -146,6 +155,32 @@ BakeOut bakeLevel(int n, int iters) {
             BakedRow r = row;
             r.uScale = u;
             const LevelDef d = makeLevel(n, r.seed, &r);
+            if (!tutorial) {
+                int wins = 0;
+                for (int s2 = 0; s2 < 3 && wins < 2; ++s2) {
+                    RunOptions og;
+                    og.policy = kBotGreedy;
+                    og.noise = u64(s2);
+                    og.miss = slack;
+                    // won in time: the strongest enemy otherwise came as a grind greedy won near 3 T (42 at 2.1 T)
+                    if (kind != kHoldout && kind != kGauntlet) og.maxSeconds = 1.6f * d.targetT;
+                    wins += runLevel(d, og, &w).won ? 1 : 0;
+                    if (wins + (2 - s2) < 2) return false;  // cannot reach two
+                }
+                if (wins < 2) return false;
+                // and at full aim (the owner: "beatable by a perfect bot"): a Fortress's waves come at its health's
+                // thresholds, so the stronger stream can bring them all at once (40, 55, 65, 90 passed the slack and
+                // lost at full aim)
+                wins = 0;
+                for (int s2 = 0; s2 < 3 && wins < 2; ++s2) {
+                    RunOptions og;
+                    og.policy = kBotGreedy;
+                    og.noise = u64(s2);
+                    wins += runLevel(d, og, &w).won ? 1 : 0;
+                    if (wins + (2 - s2) < 2) return false;
+                }
+                return wins >= 2;
+            }
             RunOptions om;
             om.policy = kBotGreedy;
             om.enemyScale = 1.0f + marginNeed;
@@ -176,60 +211,99 @@ BakeOut bakeLevel(int n, int iters) {
                 o.policy = kBotGreedy;
                 const RunResult g = runLevel(d, o, &w);
                 if (!g.won) {
-                    row.hScale = maxv(1e-4f, row.hScale * 0.45f);  // down until greedy wins at all
+                    // out of time: down until greedy wins at all; its core eaten is the enemy's to answer (past the
+                    // tutorial a strong enemy otherwise shrank the mountain to nothing: 46 and 95 came out at h 0.005)
+                    if (!tutorial && g.core <= 0) break;
+                    row.hScale = maxv(1e-4f, row.hScale * 0.45f);
                     continue;
                 }
                 const float r = g.seconds / maxv(1.0f, d.targetT);
                 best.greedyT = r;
                 best.core = g.core;
-                if (r >= 0.82f && r <= 1.0f) break;
-                row.hScale *= clampv(0.9f / r, 0.3f, 3.0f);
+                const float aim = tutorial ? 0.9f : 0.8f;
+                if (r >= aim - 0.08f && r <= aim + 0.1f) break;
+                row.hScale *= clampv(aim / r, 0.3f, 3.0f);
             }
+        };
+        // past the tutorial, for the report: does greedy still win with 15 points more of its shots missed?
+        auto looser = [&]() {
+            if (tutorial) return -1;
+            const LevelDef d = makeLevel(n, row.seed, &row);
+            RunOptions o;
+            o.policy = kBotGreedy;
+            o.miss = minv(0.9f, slack + 0.15f);
+            return runLevel(d, o, &w).won ? 1 : 0;
         };
         if (timed) {
             row.uScale = 0.1f;
             tuneH(12);
         }
         for (int pass = 0; pass < 5; ++pass) {
-            // enemy strength: a search in log space between 0.02 and 8
-            float lo = 0.02f, hi = 8.0f;
+            // enemy strength: a search in log space between 0.02 and 64 (the strength past the tutorial goes far beyond
+            // what the novice could hold)
+            float lo = 0.02f, hi = tutorial ? 8.0f : 64.0f;
             if (!check(lo)) {
                 if (timed) row.hScale *= 0.5f;
                 continue;
             }
             float good = lo, goodNovice = novice;
-            for (int s = 0; s < 7; ++s) {
+            for (int s = 0; s < (tutorial ? 7 : 8); ++s) {
                 const float mid = std::sqrt(lo * hi);
                 if (check(mid)) good = lo = mid, goodNovice = novice;
                 else hi = mid;
             }
             row.uScale = good;
             novice = goodNovice;
-            if (!timed) {
+            // past the tutorial a level under 0.3 slack sits at its edge: while greedy still wins with 15 points more
+            // missed, the enemy climbs (a step a time, while greedy at the slack still wins)
+            auto climb = [&]() {
+                for (int k = 0; k < 4 && !tutorial && slack < 0.3f && looser() == 1; ++k) {
+                    if (!check(row.uScale * 1.15f)) break;
+                    row.uScale *= 1.15f;
+                }
+            };
+            auto accept = [&]() {
                 row.flags = 1;
                 best.row = row;
                 best.margin = marginNeed;
                 best.novice = novice;
+                best.looser = looser();
                 return best;
+            };
+            if (!timed) {
+                climb();
+                return accept();
             }
             tuneH(3);
-            if (check(row.uScale) || check(row.uScale *= 0.8f)) {
-                row.flags = 1;
-                best.row = row;
-                best.margin = marginNeed;
-                best.novice = novice;
-                return best;
+            const bool inTime = tutorial || std::fabs(best.greedyT - 0.8f) <= 0.12f || pass == 4;
+            if (inTime && (check(row.uScale) || check(row.uScale *= tutorial ? 0.8f : 0.9f))) {
+                climb();
+                return accept();
             }
-            // a health change moved the contest: search again from here
+            // a health change moved the contest (or greedy's time is off its mark): search again from here
         }
         best.row = row;
     }
     return best;
 }
 
-int cmdBake(const Opt& o) {
-    const int from = clampv(o.from, 1, kCampaignLevels), to = clampv(o.to, from, kCampaignLevels);
-    std::vector<int> levels;  // --list a,b,c: only those (a re-bake of the rejected ones), else from..to
+bool writeTable(const char* path) {
+    FILE* f = std::fopen(path, "wb");
+    if (!f) return false;
+    std::fprintf(f, "// The bake's table (TECH_SPEC 3.8): one row a campaign level: seed, health-unit scale, mountain-health scale, flags\n"
+                    "// (1 accepted by the bake, 2 made winnable by --sim verifyfix). Written by glowtide2_headless --sim bake.\n");
+    for (int n = 1; n <= kCampaignLevels; ++n) {
+        const BakedRow& r = bakedRow(n);
+        // nine digits: the float exactly as measured (four decimals moved levels at the edge: 337 passed, then failed)
+        std::fprintf(f, "{%uu, %.8ef, %.8ef, %u},\n", r.seed, r.uScale, r.hScale, unsigned(r.flags));
+    }
+    std::fclose(f);
+    return true;
+}
+
+// The levels a command runs over: --list a,b,c, else --from..--to.
+std::vector<int> levelList(const Opt& o) {
+    std::vector<int> levels;
     if (o.list) {
         for (const char* p = o.list; *p;) {
             const int n = std::atoi(p);
@@ -238,8 +312,14 @@ int cmdBake(const Opt& o) {
             if (*p == ',') ++p;
         }
     } else {
+        const int from = clampv(o.from, 1, kCampaignLevels), to = clampv(o.to, from, kCampaignLevels);
         for (int n = from; n <= to; ++n) levels.push_back(n);
     }
+    return levels;
+}
+
+int cmdBake(const Opt& o) {
+    const std::vector<int> levels = levelList(o);  // --list: a re-bake of the rejected ones
     std::vector<BakeOut> outs(levels.size());
     std::atomic<int> next{0};
     std::mutex mu;
@@ -252,8 +332,9 @@ int cmdBake(const Opt& o) {
             const BakeOut b = bakeLevel(n, o.iters);
             std::lock_guard<std::mutex> lock(mu);
             outs[size_t(k)] = b;
-            std::printf("[bake] %3d %s u %.3f h %.3f T %.2f novice %.2f tries %d%s\n", n, kindName(levelKindOfLocal(localOfLevel(n))),
-                        b.row.uScale, b.row.hScale, b.greedyT, b.novice, b.tries, b.row.flags ? "" : "  (not accepted)");
+            std::printf("[bake] %3d %s slack %.2f u %.3f h %.3f T %.2f %s %.2f tries %d%s\n", n, kindName(levelKindOfLocal(localOfLevel(n))),
+                        b.slack, b.row.uScale, b.row.hScale, b.greedyT, b.looser < 0 ? "novice" : "looser", b.looser < 0 ? b.novice : float(b.looser),
+                        b.tries, b.row.flags ? "" : "  (not accepted)");
             std::fflush(stdout);
         }
     };
@@ -266,31 +347,142 @@ int cmdBake(const Opt& o) {
         accepted += outs[k].row.flags ? 1 : 0;
     }
     std::printf("[bake] %d of %d accepted in %.0f s\n", accepted, int(levels.size()), nowSeconds() - t0);
-    if (o.out) {
-        FILE* f = std::fopen(o.out, "wb");
-        if (!f) return 1;
-        std::fprintf(f, "// The bake's table (TECH_SPEC 3.8): one row a campaign level: seed, health-unit scale, mountain-health scale, flags.\n"
-                        "// Written by glowtide2_headless --sim bake.\n");
-        for (int n = 1; n <= kCampaignLevels; ++n) {
-            const BakedRow& r = bakedRow(n);
-            std::fprintf(f, "{%uu, %.4ff, %.4ff, %u},\n", r.seed, r.uScale, r.hScale, unsigned(r.flags));
-        }
-        std::fclose(f);
-    }
+    if (o.out && !writeTable(o.out)) return 1;
     if (o.report) {
         FILE* f = std::fopen(o.report, "wb");
         if (f) {
-            std::fprintf(f, "| level | kind | u | h | greedy T | novice | accepted |\n|---|---|---|---|---|---|---|\n");
+            std::fprintf(f, "| level | kind | slack | u | h | greedy T | novice (tutorial) / wins missing 15 more | accepted |\n"
+                            "|---|---|---|---|---|---|---|---|\n");
             for (size_t k = 0; k < levels.size(); ++k) {
                 const int n = levels[k];
                 const BakeOut& b = outs[k];
-                std::fprintf(f, "| %d | %s | %.3f | %.3f | %.2f | %.2f | %s |\n", n, kindName(levelKindOfLocal(localOfLevel(n))), b.row.uScale,
-                             b.row.hScale, b.greedyT, b.novice, b.row.flags ? "yes" : "no");
+                char last[16];
+                if (b.looser < 0) std::snprintf(last, sizeof last, "%.2f", b.novice);
+                else std::snprintf(last, sizeof last, "%s", b.looser ? "yes" : "no");
+                std::fprintf(f, "| %d | %s | %.2f | %.3f | %.3f | %.2f | %s | %s |\n", n, kindName(levelKindOfLocal(localOfLevel(n))), b.slack,
+                             b.row.uScale, b.row.hScale, b.greedyT, last, b.row.flags ? "yes" : "no");
             }
             std::fclose(f);
         }
     }
     return accepted == int(levels.size()) ? 0 : 1;
+}
+
+// ---- the verify (the owner, 2026-11-28: "make sure all of the levels are beatable by a perfect bot") --------------
+// greedy, the strongest bot, on --seeds noise seeds (3 at least) at the real enemy strength: a level passes when greedy
+// wins two runs in three. verifyfix makes a level that fails easier, its enemy and its mountain together (the shape the
+// level had), by ten times a step until greedy wins, then back up by halves of the gap to the strongest that still
+// passes; it writes the table with --out. It makes a level winnable; it does not balance it (the bake does). A level
+// that fails even at a millionth is broken in some other way, and is reported.
+struct VerifyOut {
+    int wins = 0, runs = 0, steps = 0;
+    float best = 0, T = 0, factor = 1;
+    bool pass = false;
+    BakedRow row{0, 1, 1, 0};
+};
+
+VerifyOut verifyLevel(int n, int seeds, bool fix) {
+    VerifyOut v;
+    World w;
+    const BakedRow base = bakedRow(n);
+    auto tryAt = [&](float f, float fh) {
+        BakedRow r = base;
+        r.uScale = maxv(1e-12f, base.uScale * f);
+        r.hScale = maxv(1e-12f, base.hScale * fh);
+        const LevelDef d = makeLevel(n, r.seed, &r);
+        int wins = 0;
+        float best = 1e9f;
+        for (int s = 0; s < seeds; ++s) {
+            RunOptions ro;
+            ro.policy = kBotGreedy;
+            ro.noise = u64(s);
+            const RunResult res = runLevel(d, ro, &w);
+            if (res.won) ++wins, best = minv(best, res.seconds);
+        }
+        ++v.steps;
+        v.wins = wins, v.runs = seeds, v.T = d.targetT, v.best = wins ? best : 0;
+        v.pass = wins * 3 >= seeds * 2;
+        v.row = r;
+        return v.pass;
+    };
+    if (tryAt(1.0f, 1.0f) || !fix) {
+        v.steps = 0;
+        v.row = base;
+        return v;
+    }
+    float good = 0, bad = 1;
+    for (float f = 0.1f; f >= 0.9e-6f; f *= 0.1f) {
+        if (tryAt(f, f)) {
+            good = f;
+            break;
+        }
+        bad = f;
+    }
+    if (good <= 0) {  // broken in some other way
+        v.row = base;
+        v.pass = false;
+        return v;
+    }
+    for (int k = 0; k < 5; ++k) {
+        const float mid = std::sqrt(good * bad);
+        if (tryAt(mid, mid)) good = mid;
+        else bad = mid;
+    }
+    // the mountain back up as far as greedy still wins (the fight keeps its length: the finale came out a 9 s fight)
+    float hGood = good, hBad = 1.0f;
+    for (int k = 0; k < 6; ++k) {
+        const float mid = std::sqrt(hGood * hBad);
+        if (tryAt(good, mid)) hGood = mid;
+        else hBad = mid;
+    }
+    tryAt(good, hGood);  // leaves the passing row and its numbers in v
+    v.factor = good;
+    v.row.flags = 2;
+    return v;
+}
+
+int cmdVerify(const Opt& o, bool fix) {
+    const int seeds = maxv(3, o.seeds);
+    const std::vector<int> levels = levelList(o);
+    std::vector<VerifyOut> outs(levels.size());
+    std::atomic<int> next{0};
+    std::mutex mu;
+    const double t0 = nowSeconds();
+    auto worker = [&]() {
+        for (;;) {
+            const int k = next++;
+            if (k >= int(levels.size())) return;
+            const int n = levels[size_t(k)];
+            const VerifyOut v = verifyLevel(n, seeds, fix);
+            std::lock_guard<std::mutex> lock(mu);
+            outs[size_t(k)] = v;
+            char eased[40] = "";
+            if (v.factor < 1.0f) std::snprintf(eased, sizeof eased, "  (made easier: x%.3g)", v.factor);
+            std::printf("[verify] %3d %-9s greedy %d of %d, best %.1f s of T %.0f%s%s\n", n, kindName(levelKindOfLocal(localOfLevel(n))), v.wins,
+                        v.runs, v.best, v.T, eased, v.pass ? "" : "  FAILS");
+            std::fflush(stdout);
+        }
+    };
+    std::vector<std::thread> th;
+    for (int j = 0; j < maxv(1, o.jobs); ++j) th.emplace_back(worker);
+    for (auto& t : th) t.join();
+    int passed = 0, eased = 0;
+    std::string failed, easedList;
+    for (size_t k = 0; k < levels.size(); ++k) {
+        const VerifyOut& v = outs[k];
+        passed += v.pass ? 1 : 0;
+        if (!v.pass) failed += (failed.empty() ? "" : ",") + std::to_string(levels[k]);
+        if (v.factor < 1.0f) {
+            ++eased;
+            easedList += (easedList.empty() ? "" : ",") + std::to_string(levels[k]);
+            setBakedRow(levels[k], v.row);
+        }
+    }
+    std::printf("[verify] %d of %d pass (%.0f s)%s%s\n", passed, int(levels.size()), nowSeconds() - t0, failed.empty() ? "" : "; failing: ",
+                failed.c_str());
+    if (eased) std::printf("[verify] made easier: %s\n", easedList.c_str());
+    if (fix && o.out && !writeTable(o.out)) return 1;
+    return passed == int(levels.size()) ? 0 : 1;
 }
 
 // ---- the worth test (GD 12.6) -------------------------------------------------------------------------------------
@@ -471,7 +663,8 @@ int cmdTitanTune(const Opt& o) {
                         "// Written by glowtide2_headless --sim bake (the Titans by --sim titantune).\n");
         for (int n = 1; n <= kCampaignLevels; ++n) {
             const BakedRow& r = bakedRow(n);
-            std::fprintf(f, "{%uu, %.4ff, %.4ff, %u},\n", r.seed, r.uScale, r.hScale, unsigned(r.flags));
+            // nine digits: the float exactly as measured (four decimals moved levels at the edge: 337 passed, then failed)
+        std::fprintf(f, "{%uu, %.8ef, %.8ef, %u},\n", r.seed, r.uScale, r.hScale, unsigned(r.flags));
         }
         std::fclose(f);
     }
@@ -571,6 +764,7 @@ int main(int argc, char** argv) {
                 ro.policy = o.bot;
                 ro.noise = u64(s);
                 ro.enemyScale = o.scale;
+                ro.miss = o.miss;
                 const RunResult r = runLevel(d, ro, &w);
                 printRun(d, r, o.bot);
                 wins += r.won ? 1 : 0;
@@ -588,6 +782,7 @@ int main(int argc, char** argv) {
         World w;
         w.init(d, o.seed);
         w.enemyScale = o.scale;
+        w.missRate = o.miss;
         Bot bot;
         bot.reset(o.bot, d.seed);
         int erased = 0, converted = 0, hits[8] = {};
@@ -660,6 +855,8 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (!std::strcmp(o.cmd, "bake")) return cmdBake(o);
+    if (!std::strcmp(o.cmd, "verify")) return cmdVerify(o, false);
+    if (!std::strcmp(o.cmd, "verifyfix")) return cmdVerify(o, true);
     if (!std::strcmp(o.cmd, "worth")) return cmdWorth(o);
     if (!std::strcmp(o.cmd, "endless")) return cmdEndless(o);
     if (!std::strcmp(o.cmd, "stagescales")) return cmdStageScales();

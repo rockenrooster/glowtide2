@@ -84,6 +84,10 @@ bool View::initGraphics(Renderer& r) {
     (void)t0;
     lantern_ = r.addMesh(buildLantern());
     pod_ = r.addMesh(buildLanternPod());
+    for (int s = 0; s < 2; ++s) {
+        armMain_[s] = r.addMesh(buildLanternArm(s ? 1 : -1, false, tune.lanternGap));
+        armPod_[s] = r.addMesh(buildLanternArm(s ? 1 : -1, true, tune.lanternGap));
+    }
     pip_ = r.addMesh(buildPip());
     lintel_ = r.addMesh(buildGateFrame(0, -1));
     barrier_ = r.addMesh(buildBarrier());
@@ -803,6 +807,9 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         } else {
             put(pod_, kProgStatic, {lx, 0, 0.05f}, 0, one * punch, 0, one, lit);
             shadow(lx, -0.1f, 0.4f * punch, 0.5f);
+            // its arm, from the lantern beside it toward the middle (the main for the first two, the pod inside after)
+            const int side = (k & 1) ? 1 : 0;
+            put(k >= 3 ? armPod_[side] : armMain_[side], kProgStatic, {w.lanternX(k >= 3 ? k - 2 : 0), 0, 0.05f}, 0, one, 0, one, lit);
         }
     }
     {
@@ -1075,6 +1082,8 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
             col = col + (mint - col) * t;
             streak = 1.0f + 0.35f * float(minv(qr, 3));
         }
+        if (w.s.state[i] & kSsTurbo) col = col * V3{1.5f, 1.4f, 0.55f};  // TURBO: electric yellow, a long streak
+        if (w.s.state[i] & kSsDrift) col = col * V3{0.75f, 0.85f, 1.6f}, size *= 1.3f;  // DRIFT: big and soft blue
         if (w.rank(kUMomentum)) size *= std::sqrt(w.momentumK(i));  // MOMENTUM: it grows as it flies
         if (const int ch = minv(int(w.s.chain[i]), 10); ch > 0 && w.s.kind[i] == 0) {  // the combo: brighter, a touch bigger
             col = col * (1.0f + 0.06f * float(ch));
@@ -1322,6 +1331,11 @@ void View::build(const World& w, float alpha, FrameDraw& fd, UiBatch& labels, co
         if (!P.seconds || until <= w.tickCount) continue;
         std::snprintf(buf, sizeof buf, "%s %d", P.name, (until - w.tickCount + 59) / 60);
         label({w.launcherX, 2.5f + 0.6f * float(row++), 0.9f}, buf, (P.color >> 1 & 0x7F7F7F) + 0x808080, base * 0.75f);
+    }
+    if (w.def.overcharge && w.bankT > 0) {  // OVERCHARGE charging: how full, then what to do
+        if (w.bankT >= 3.0f) std::snprintf(buf, sizeof buf, "FULL: LET GO");
+        else std::snprintf(buf, sizeof buf, "CHARGING %d%%", int(w.bankT / 3.0f * 100.0f));
+        label({w.launcherX, 1.9f, 0.9f}, buf, 0xFFE070, base * 0.7f);
     }
     for (int r = 0; r < w.def.ringCount; ++r) {
         if (w.ringState[r] != 1) continue;

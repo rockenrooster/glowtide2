@@ -127,6 +127,37 @@ MeshCpu buildLanternPod() {
     return finish(m, 30);
 }
 
+// The arm that holds a twin lantern to the one beside it toward the middle (the owner, 2026-11-28: "additional lanterns
+// also need a better visual attachment to the main one"): two brass straps across the gap tie the pod's barrel to the
+// inner barrel, a third and two thirds of the way up (both barrels stand at the same height there), an enamel band
+// round the pod's barrel at each, and a glowing conduit carries the light from the inner lamp to the pod's. Drawn where
+// the inner lantern stands; `side` +1 reaches right, -1 left; `fromPod` starts at a pod (the third lantern on,
+// outward) rather than at the lantern; `gap` is the distance between them (tune.lanternGap).
+MeshCpu buildLanternArm(int side, bool fromPod, float gap) {
+    SdfModel m;
+    const u32 brass = 0xD8A850, enamel = 0x2C2850;
+    const float s = side < 0 ? -1.0f : 1.0f;
+    const V3 pa{s * gap, 1.05f, -0.05f}, pb{s * gap, 1.3f, 0.9f};  // the pod's barrel (buildLanternPod)
+    const float podPitch = -std::atan2(pb.y - pa.y, pb.z - pa.z);
+    for (int k = 0; k < 2; ++k) {
+        const float z = k ? 0.7f : 0.25f;
+        const float u = (z - pa.z) / (pb.z - pa.z);
+        const V3 at = pa + (pb - pa) * u;  // on the pod's barrel's axis
+        const float x0 = fromPod ? 0.0f : s * 0.22f;  // inside the inner barrel
+        m.capsule({x0, at.y, z}, at, 0.065f, 0.065f, brass, 0.02f).gloss = 240;
+        SdfPrim& band = m.torus(at, 0.18f - 0.04f * u, 0.04f, enamel, 0.02f);
+        band.pitch = 1.5708f + podPitch;
+        band.gloss = 200;
+    }
+    const V3 lampTo{s * gap, 1.02f, -0.12f};
+    const V3 lampFrom = fromPod ? V3{0, 1.02f, -0.12f} : V3{0, 1.12f, -0.88f};  // the lantern's glass, or the inner pod's
+    SdfPrim& conduit = m.capsule(lampFrom, lampTo, 0.04f, 0.04f, 0xFFE6A8, 0.01f);
+    conduit.emissive = 230;
+    conduit.gloss = 255;
+    glowSphere(m, (lampFrom + lampTo) * 0.5f, 0.065f, 0xFFF2C8);  // a bead of light on the way
+    return finish(m, 64);
+}
+
 // A pip of the core's health: a gem on the lantern's rim (GLOWTIDE's ring of pips), lit or dark by its tint.
 MeshCpu buildPip() {
     SdfModel m;

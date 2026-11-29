@@ -11,7 +11,7 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
 | The bake | Levels 1-100 baked again after the calculator pass (the owner: "just do balancing for the first 100 levels until we have it finalized"); 101-600 keep the earlier bake's rows and are not balanced for the new gates (see "The bake" below) |
 | Renderer (`src/gfx`) | Done: HDR forward renderer (R11G11B10F), bloom pyramid, ACES composite with each world's grade, FXAA; signed-distance models meshed at start-up (creatures with per-part animation, mountains pre-broken into 40 chunks, towers, barrels, allies, gates, crystals, props); instanced meshes; shots and the flood's light map; particles; decals; beams; glass gates; a screen-space sky. Three tiers picked by a GPU probe |
 | View (`src/game/view.cpp`) | Done: every sim event becomes particles, beams, rings, numbers, camera kicks, hit-stops; the mountain cracks at 75/50/25% and falls chunk by chunk with dawn |
-| Screens and flow | Done: HOME (raised shot, PLAY, ENDLESS, ARMORY, LEVELS, update pill), LEVELS with the world strip, ARMORY (three tabs, fifty tiles each, the met thing's model turning), ENDLESS and DAILY TIDE, the draft and curses, results (stars, crown, time, tide, MVP), lose with a counter tip, PAUSE, SETTINGS (sound, music, haptics, auto-fire, reduce flashing, damage numbers, QUALITY, reset), first-meeting cards at 30% speed |
+| Screens and flow | Done: HOME (raised shot, PLAY, ENDLESS, ARMORY, LEVELS, update pill), LEVELS with the world strip, ARMORY (three tabs, fifty tiles each, the met thing's model turning), ENDLESS and DAILY TIDE, the draft and curses, results (stars, crown, time, tide, MVP), lose with a counter tip, PAUSE, SETTINGS (sound, music, haptics, auto-fire, reduce flashing, damage numbers, QUALITY, reset), first-meeting cards (the game at full speed under them) |
 | Sound | Rebuilt 2026-11-28 (the owner: it all sounded like GLOWTIDE 1): a live band (`src/audio/band.cpp`) with ten songs, each in its own key, mode and tempo (88-124 bpm), eight-bar progressions and a Titan variant, layers that come in with the tide (pad, prism arpeggio, bass, kick, hats, snare, fills, the beacon motif), and the gates playing prism notes from the band's chord on the next thirty-second; the flood bed (the stream's rush and glitter); 32 one-shots resynthesized in layers (none of GLOWTIDE 1's recipes left), tonal ones moved into the song's key; a hall reverb every source sends to, a ping-pong delay, and a master with glue compression, a bass enhancer for phone speakers and the limiter |
 | Save | Done: v2, 600 levels of stars and crowns, met things, the run in progress, ENDLESS best and build, the last 14 DAILY bests |
 | Android APK | Builds (dev 3.5 MB); the release workflow builds `glowtide2.apk` on GitHub for every push |
@@ -89,8 +89,7 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   passed in a row; it hits a tenth harder for each, to twice at ten; a bite breaks every shot's; the HUD shows
   "COMBO 4 ×1.4", steps at 3, 5, 8 and 10, the stream brighter with it), **PULSE** from level 11 (a second finger or the
   button over the tide: a wave of light strikes and pushes back the low lane, recharging in twelve seconds; the bots
-  use it when five enemies are low), **OVERCHARGE** from 14 (held still while firing the lantern banks up to three
-  seconds of fire and glows; moved or lifted it looses comets a quarter stronger), **formula rows** from 17 (two or
+  use it when five enemies are low), **OVERCHARGE** from 14 (now held by hand, see below), **formula rows** from 17 (two or
   three gates in a column that spell an equation, "(x+3)²÷2", a gold rail between them; a shot through all of them
   in order hits three times as hard). The calculator's symbols are spaced (√x 18, LOG 28, ×π 39, the riddles 49, x³
   77, x! 93). Teach levels: 11 opens with an early rush, 14 is a ×3 and a ×5 straight ahead ("Stand still"), 17 a
@@ -98,6 +97,44 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   all four (2,694 checks). Bake 1-100: 99 accepted; level 100 (EMBERDEEP's Fortress) keeps the row the search ended
   on: its reservoir flood melts the mountain in seconds, so no health gives greedy 0.82-1.0 T (it plays: novice 6 of 6,
   greedy at the margin 4 of 4). Novice 6 of 6 on 11, 14, 17 and the Titan 60; flow 72 of 72; ENDLESS stage 20+ 6 of 6.
+- **Version 0.9.0** (the owner: "we aren't ready for release yet … I just meant for a 1.0 release"): the builds go
+  out as ever, labelled 0.9.0 until the owner calls a 1.0.
+- **The difficulty curve** (PROGRESSION 6; the owner: past the tutorial a level should be "only beatable while missing
+  20% or lower of most optimal shots", with easy spots and difficult spots): each level has a slack, the share of the
+  best play's shots a player can miss and still win (`levelSlack`); the bake sizes levels 11-100 so greedy wins two
+  runs in three with that share of its wisps lost (`--miss`), the strongest enemy that allows, and pushes the levels
+  under 0.3 to their edge, won within 1.6 T. Softened at the owner's word ("soften curve"): teach levels 0.40,
+  breathers after each Fortress 0.34-0.37, most levels 0.20-0.30, Fortresses 0.17-0.20, hard spikes and the Titan
+  0.15-0.18. **Every level winnable** (the owner: "beatable by a perfect bot"): `--sim verify`
+  plays greedy three times on each level; `verifyfix` eases the ones it cannot win two in three (enemy and mountain
+  together by tens, back up by halves, then the mountain alone back up). Build 30: levels 1-100 baked to the curve (99
+  accepted; 81, a breather, kept its last row and is winnable), all 100 won by greedy at full aim after `verifyfix`
+  eased 40, 55, 65 and 90 a little (they passed at their slack and lost at full aim: a Fortress's waves come at its
+  health's thresholds and the stronger stream brings them together), and the bake now asks for both. Levels 101-600 were
+  not touched (the owner: "just bake the 100 levels"). Found on the way: greedy tried 23
+  aim points and stepped over the narrow lines between gates (now 45, 16 cm apart: it won 136, 394, 453 and 586 at
+  once); "Mind the minus" could leave every column with a −N that kills a 6-a-second stream (now one column never has
+  one); the table kept four decimals, so a level at its edge played differently from what the bake measured (now nine
+  digits). Open for the balancing of 101-600: the formula's estimate of the stream is far off on many of them (163 had
+  1,500 times the enemy greedy can hold), and the finale eased to winnable is a short fight.
+- **OVERCHARGE by hand** (the owner: "I'm not sure how overcharge works. My bullets keep pausing for no known reason",
+  then "you should have to manually charge a shot, which pauses bullets until you let go"): it banked by itself whenever
+  the lantern stood still. Now the CHARGE button over PULSE's (or Shift) is held: the fire stops and charges, three
+  seconds at most, its ring filling and "CHARGING 40%" over the lantern, then "FULL: LET GO"; let go, one comet a
+  lantern, a quarter stronger, armour-piercing. The bots never charge (the bake does not count on it). Level 14's
+  teach layout is "Charge it up".
+- **Twin lanterns strapped on** (the owner: "additional lanterns also need a better visual attachment to the main
+  one"): each pod's barrel is tied to the barrel inside it (the lantern's, or the pod's nearer the middle) by two brass
+  straps a third and two thirds up, an enamel band round the pod's barrel at each, and a glowing conduit carries the
+  light from the inner lamp to the pod's (`buildLanternArm`). The showcase picture now has TWIN LANTERN III.
+- **Hints at full speed** (the owner: the tool-tip hints slowed the frame rate "not on purpose"): a first-meeting card
+  no longer runs the game at 30% for 1.2 s. That slow motion skipped ticks while the picture interpolated on the real
+  clock, so the world stood still for frames and jumped (it read as 18 fps). The two slow motions left (a mountain
+  stage's hit-stop, the win) now interpolate on their own clock, and a held world (pause) shows its last tick still.
+- **TURBO and DRIFT**, power-ups 51 and 52 (the owner: "some power-ups can make bullets 4x speed or 0.5x speed"):
+  TURBO's wisps fly four times as fast (electric yellow, long streaks), DRIFT's at half the speed and twice as strong
+  (big, soft blue); TURBO opens at 18, DRIFT at 45. Power-ups off the teach levels: FANFIRE 10, PIERCING 16,
+  EXPLOSIVE 25, COMET TRAIN 35, NOVA 48. A level picks its orbs by the level each opens at, not the table's order.
 - **Gate sounds of their own** (the owner: the music-tied pitch-changing bullet audio was "kind of annoying"): gates
   no longer play the band's notes (a tick, a key click, a thump, a low chime), and no sound moves into the song's key.
 - **Bullet-death puffs** (the owner: "missing VFX for bullet destruction for hitting some objects please check

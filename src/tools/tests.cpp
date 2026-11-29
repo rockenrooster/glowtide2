@@ -266,12 +266,35 @@ static void testCalculator() {
     // power-ups (PROGRESSION 3): fifty, each named, each granted in a running level without harm; RAPID FIRE doubles the
     // fire for its seconds and ends; SHIELD keeps the core; HEAL gives pips; a barrel's joins the rack
     {
-        G2_CHECK(kPowerUps == 51);
-        int lastUnlock = 0;
-        for (int p = 1; p < kPowerUps; ++p) {
+        G2_CHECK(kPowerUps == 53);
+        static const int kTeachLevels[] = {11, 14, 17, 23, 27, 33, 36, 43, 47, 53, 63, 73, 83};
+        for (int p = 1; p < kPowerUps; ++p) {  // each its own level in 6-100, never a headline's teach level
             G2_CHECK(kPowerUpDefs[p].name[0] && kPowerUpDefs[p].line[0] && kPowerUpDefs[p].seconds <= 10);
-            G2_CHECK(kPowerUpDefs[p].unlock >= 6 && kPowerUpDefs[p].unlock > lastUnlock && kPowerUpDefs[p].unlock <= 100);
-            lastUnlock = kPowerUpDefs[p].unlock;
+            G2_CHECK(kPowerUpDefs[p].unlock >= 6 && kPowerUpDefs[p].unlock <= 100);
+            for (int q = 1; q < p; ++q) G2_CHECK(kPowerUpDefs[q].unlock != kPowerUpDefs[p].unlock);
+            for (const int t : kTeachLevels) G2_CHECK(kPowerUpDefs[p].unlock != t);
+        }
+        {  // TURBO: wisps leave four times as fast; DRIFT: at half the speed, twice as strong
+            World t;
+            t.init(bareLane());
+            t.enemyOff = true;
+            Input f;
+            f.firing = true;
+            const i64 p0 = t.wispPower();
+            t.grantPower(kPwTurbo);
+            for (int k = 0; k < 30; ++k) t.tick(f);
+            float fast = 0;
+            for (int i = 0; i < t.s.n; ++i) fast = maxv(fast, t.s.vz[i]);
+            G2_CHECK(fast > 3.9f * tune.wispSpeed);
+            World d;
+            d.init(bareLane());
+            d.enemyOff = true;
+            d.grantPower(kPwDrift);
+            G2_CHECK(d.wispPower() == 2 * p0);
+            for (int k = 0; k < 30; ++k) d.tick(f);
+            float slow = 1e9f;
+            for (int i = 0; i < d.s.n; ++i) slow = minv(slow, d.s.vz[i]);
+            G2_CHECK(d.s.n > 0 && slow < 0.51f * tune.wispSpeed && slow > 0.4f * tune.wispSpeed);
         }
         World v;
         v.init(makeLevel(30));
@@ -336,22 +359,27 @@ static void testCalculator() {
         int low = 0;
         for (int i = 0; i < v.e.n; ++i) low += (v.e.hp[i] > 0 && v.e.z[i] < 10.0f) ? 1 : 0;
         G2_CHECK(low == 0 && v.pulseCharge < 0.1f && v.e.hp[c] > 0);
-        // OVERCHARGE: held still it banks; moved, a comet
+        // OVERCHARGE: never by itself (still, the lantern fires as ever); held, the fire stops and charges; let go, a comet
         LevelDef q = bareLane();
         q.overcharge = 1;
         World o;
         o.init(q);
         o.enemyOff = true;
-        for (int t = 0; t < 150; ++t) o.tick(fire);
-        G2_CHECK(o.bank > 0 && o.bankT > 0.5f);
-        Input move = fire;
-        move.aimX = 3.0f;
+        for (int t = 0; t < 120; ++t) o.tick(fire);
+        G2_CHECK(o.bank == 0 && o.bankT == 0 && o.s.n > 0);
+        Input hold = fire;
+        hold.charge = true;
+        const int held = o.tickCount;
+        for (int t = 0; t < 240; ++t) o.tick(hold);
+        int bornHeld = 0;  // no shot leaves while it charges
+        for (int i = 0; i < o.s.n; ++i) bornHeld += o.s.born[i] > held ? 1 : 0;
+        G2_CHECK(o.bank > 0 && o.bankT >= 3.0f && bornHeld == 0);
         bool comet = false;
         for (int t = 0; t < 10 && !comet; ++t) {
-            o.tick(move);
+            o.tick(fire);
             for (int i = 0; i < o.s.n; ++i) comet = comet || (o.s.state[i] & kSsComet);
         }
-        G2_CHECK(comet && o.bank == 0);
+        G2_CHECK(comet && o.bank == 0 && o.bankT == 0);
         // a formula row: +2, then x², across the lane; a shot through both carries three times its power
         LevelDef f = bareLane();
         f.gates[0] = Gate{};

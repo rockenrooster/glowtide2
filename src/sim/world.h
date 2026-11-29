@@ -38,6 +38,8 @@ enum ShotState : u16 {
     kSsGolden = 1u << 9,
     kSsDark = 1u << 10,     // an eclipse priest's darkness took half of it
     kSsSpent = 1u << 11,    // used up on an enemy, the mountain or its own splash: no fizzle when it goes
+    kSsTurbo = 1u << 12,    // fired under TURBO (four times as fast)
+    kSsDrift = 1u << 13,    // fired under DRIFT (half the speed)
 };
 
 struct Shots {
@@ -194,6 +196,7 @@ struct Input {
     float aimX = 0;
     bool firing = false;
     bool ability = false;  // PULSE pressed this tick (a second finger, the HUD's button)
+    bool charge = false;   // OVERCHARGE held (the HUD's CHARGE button, Shift): the fire stops and charges a comet
 };
 
 enum EventType : u8 {
@@ -302,6 +305,8 @@ public:
     void grantBoost(int upgrade, float seconds = kBoostSeconds);  // rank I for that long (more time if one runs)
     // A power-up (content.h): its own effect while pw() holds, or an upgrade lent for its seconds.
     bool pw(int p) const { return p > 0 && p < kPowerUps && tickCount < pwUntil[p]; }
+    // TURBO and DRIFT: the speed the lantern's wisps leave at, times tune.wispSpeed (a wisp keeps it to the end)
+    float wispSpeedK() const { return (pw(kPwTurbo) ? 4.0f : 1.0f) * (pw(kPwDrift) ? 0.5f : 1.0f); }
     void grantPower(int p);
     void pulse();  // the active ability (PROGRESSION 2), if charged
     // The combo (PROGRESSION 2): a shot's chain is the good gates it passed in a row; it hits harder by a tenth a gate,
@@ -329,6 +334,9 @@ public:
     bool noDamage = false;      // nothing hurts the mountain or the core
     bool enemyOff = false;
     float enemyScale = 1.0f;    // multiplies the enemy's flow and wave sizes (the margin probe)
+    // The share of the lantern's wisps lost as they leave (the bake's "missed shots": PROGRESSION 6), spread evenly
+    float missRate = 0;
+    float missAcc = 0;
     bool wrap = false;
 
     LevelDef def;
@@ -336,6 +344,7 @@ public:
     float launcherX = 0;
     float shotCredit = 1;
     bool firing = false;
+    bool charging = false;  // OVERCHARGE held this tick
     Shots s;
     Enemies e;
     Mountain m;
@@ -375,9 +384,8 @@ public:
     i32 pwFired = 0;               // wisps fired while COMET TRAIN runs
     int comboShown = 0;            // the best chain in play (the HUD's combo)
     float pulseCharge = 1;         // PULSE: 0-1, full is ready
-    float stillT = 0, bankT = 0;   // OVERCHARGE: seconds held still; seconds of fire banked
-    i64 bank = 0;                  // OVERCHARGE: the power banked
-    float lastLauncherX = 0;
+    float bankT = 0;               // OVERCHARGE: seconds of fire charged (3: full)
+    i64 bank = 0;                  // OVERCHARGE: the power charged
     i8 formulaLast[kMaxGates] = {};  // the formula row a gate ends (-1: none)
     float novaT = 0;               // NOVA's next ring
     i64 damageBy[kUCount] = {};      // damage dealt by each upgrade this level (0: plain wisps)

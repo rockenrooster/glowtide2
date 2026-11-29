@@ -139,6 +139,7 @@ private:
     bool worldTicks_ = false;
     float resumeRamp_ = 1;
     float tickBudget_ = 0;
+    float simSpeed_ = 1;       // the last tick's speed (0: the world held): the render's interpolation follows it
     int level_ = 1;
     bool endless_ = false;     // the world holds an ENDLESS or DAILY stage
     bool coldStart_ = true;
@@ -171,7 +172,6 @@ private:
     };
     Card cards_[6];
     int cardCount_ = 0;
-    float cardSlow_ = 0;       // seconds of 30% speed left
     // the tray
     float trayPunch_[sim::kUCount] = {};
     u8 trayOrder_[sim::kUCount] = {};
@@ -215,7 +215,7 @@ private:
     i64 uiFingers_[kFingers] = {};
     int uiFingerCount_ = 0;
     float target_ = 0;
-    bool keyLeft_ = false, keyRight_ = false, keyFire_ = false;
+    bool keyLeft_ = false, keyRight_ = false, keyFire_ = false, keyCharge_ = false;
     bool pulseQueued_ = false;  // PULSE asked for (its button, a second finger), for the next tick
     u32 formulaShown_ = 0;      // the formula rows whose banner showed this level
     bool debugReadout_ = false;

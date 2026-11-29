@@ -7,7 +7,7 @@ namespace g2::sim {
 
 namespace {
 
-constexpr int kCandidates = 23;  // aim points across the rail
+constexpr int kCandidates = 45;  // aim points across the rail (16 cm apart: 23 stepped over the narrow lines between gates)
 
 // What an upgrade is worth to the greedy bot (its draft and its detours): towers, barrels and lantern upgrades first.
 float upgradeWorth(int u) {
@@ -213,6 +213,7 @@ RunResult runLevel(const LevelDef& d, const RunOptions& o, World* scratch) {
     World& w = scratch ? *scratch : local;
     w.init(d, o.noise);
     w.enemyScale = o.enemyScale;
+    w.missRate = o.miss;
     Bot bot;
     bot.reset(o.policy, d.seed ^ (o.noise * 0x9E3779B97F4A7C15ULL));
     const float maxS = o.maxSeconds > 0 ? o.maxSeconds : maxv(30.0f, 3.5f * d.targetT);

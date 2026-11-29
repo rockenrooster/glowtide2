@@ -14,7 +14,7 @@ struct PointerEvent {
     float dx, dy;    // frame pixels since the previous event of this pointer
 };
 
-enum class Key { Back, Pause, Left, Right, Fire, Debug };
+enum class Key { Back, Pause, Left, Right, Fire, Charge, Debug };
 
 struct SafeArea {
     float top = 0, bottom = 0, left = 0, right = 0;  // pixels

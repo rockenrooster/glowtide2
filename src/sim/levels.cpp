@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 #include "core/rng.h"
 #include "core/tuning.h"
@@ -25,7 +26,7 @@ const char* const kRecipeNames[kRecipeCount] = {
     "Heavy or wide", "The big one", "Reservoir run", "Hopscotch", "Gate war", "Breathing ladder", "The narrows",
     "Mystery row", "Flip lane", "Charge it", "Countdown", "Festival field", "Dawn line",
     "Plus or times", "Mind the minus", "Square it", "Sweepers", "Algebra", "Trap field", "Pi road", "The factorial",
-    "Rush hour", "The calculator", "Stand still", "The formula"};
+    "Rush hour", "The calculator", "Charge it up", "The formula"};
 
 // What the generator works with: the level, its world's numbers, a difficulty in 0..1 and the random stream.
 struct Gen {
@@ -352,6 +353,8 @@ int pickPower(Gen& g, bool first) {
             open[n++] = p;
             if (kPowerUpDefs[p].unlock == L) fresh = p;
         }
+    for (int a = 1; a < n; ++a)  // by the level each opens at (the table is in id order): the newest last
+        for (int b = a; b > 0 && kPowerUpDefs[open[b]].unlock < kPowerUpDefs[open[b - 1]].unlock; --b) std::swap(open[b], open[b - 1]);
     if (!n) return 0;
     if (first && fresh) return fresh;
     if (g.rng.f01() < 0.5f) return open[maxv(0, n - 1 - int(g.rng.next() % 4u))];  // one of the newest four
@@ -659,8 +662,12 @@ void buildRecipe(Gen& g, int recipe, int rows) {
         case kRMinusField: {  // Mind the minus: each row a multiplier, a +N and a -N in a new order: weave through
             static const int kOrder[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
             const float cols[3] = {-3.2f, 0.0f, 3.2f};
+            // a shot flies straight: one column never meets a -N (a level of nothing but dead columns could not be won)
+            const int clean = int(g.rng.next() % 3u);
             for (int r = 0; r < rows; ++r) {
-                const int* o = kOrder[g.rng.next() % 6u];
+                const int* pick = kOrder[g.rng.next() % 6u];
+                int o[3] = {pick[0], pick[1], pick[2]};
+                if (o[clean] == 2) std::swap(o[clean], o[(clean + 1) % 3]);
                 for (int c = 0; c < 3; ++c) {
                     if (o[c] == 0) addMulGate(g, z[r], cols[c], 0.3f);
                     else if (o[c] == 1) addCalc(g, z[r], cols[c], g.addOK ? kGAdd : kGMul, g.addOK ? pickAdd(g) : 2, 1.3f);
@@ -759,7 +766,7 @@ void buildRecipe(Gen& g, int recipe, int rows) {
             for (int k = 0; k < 3; ++k) addBoost(g, d.targetT * (0.1f + 0.22f * float(k)), g.rng.range(-3.0f, 3.0f));
             break;
         }
-        case kRTeachCharge: {  // Stand still (OVERCHARGE's teach level): a ×3 then a ×5 straight ahead, nothing else
+        case kRTeachCharge: {  // Charge it up (OVERCHARGE's teach level): a ×3 then a ×5 straight ahead, nothing else
             addGate(d, z[0], 0.0f, 1.7f, kGMul, 3);
             addGate(d, z[rows - 1], 0.0f, 1.6f, kGMul, 5);
             break;
@@ -1041,6 +1048,36 @@ int levelKindOfLocal(int local) {
 }
 
 bool isHardSpike(int local) { return local == 9 || local == 19 || local == 29 || local == 39 || local == 49 || local == 58; }
+
+bool isTeachLevel(int number) {
+    static const int kTeach[] = {11, 14, 17, 23, 27, 33, 36, 43, 47, 53, 63, 73, 83};
+    for (const int t : kTeach)
+        if (number == t) return true;
+    return false;
+}
+
+// The owner (2026-11-28): "once we get past the tutorial levels they should become harder like minimum only beatable
+// while missing 20% or lower of most optimal shots", with "easy spots and difficult spots so it flows well". Each world
+// tightens from its first level to its Titan; inside it every ten levels breathe: a breather after each Fortress, a
+// climb, a short rest at 7, the hardest at 9 and the Fortress. Hard spikes, teach levels and the levels after them
+// as PROGRESSION 6 says.
+float levelSlack(int number) {
+    if (number <= 10) return 0.6f;  // the tutorial (sized by the novice as well)
+    const int local = localOfLevel(number), world = worldOfLevel(number);
+    const int kind = levelKindOfLocal(local);
+    if (kind == kTitan) return 0.15f;  // the world's exam
+    // softened (the owner, 2026-11-28: "soften curve"): most levels 0.20-0.30, the Fortresses and ninths about 0.18,
+    // the hard spikes about 0.15, never under 0.15
+    const float span = clampv(float(local - 1) / 59.0f, 0.0f, 1.0f);
+    float s = world == 0 ? 0.26f - 0.04f * clampv(float(local - 11) / 49.0f, 0.0f, 1.0f)
+                         : 0.23f - 0.005f * float(minv(world, 9) - 1) - 0.02f * span;
+    static const float kTen[10] = {-0.05f, 0.12f, 0.06f, 0.03f, 0.01f, 0.0f, -0.01f, 0.04f, -0.02f, -0.04f};  // by local % 10
+    s += kTen[local % 10];
+    if (isHardSpike(local)) s -= 0.03f;
+    if (isTeachLevel(number)) s = maxv(s, 0.40f);  // the player must not fail the level that shows something new
+    else if (isTeachLevel(number - 1)) s = maxv(s, 0.30f);
+    return clampv(s, 0.15f, 0.6f);
+}
 
 const BakedRow& bakedRow(int number) {
     static const BakedRow kNone{0, 1.0f, 1.0f, 0};

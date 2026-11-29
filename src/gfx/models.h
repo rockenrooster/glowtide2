@@ -43,6 +43,7 @@ MeshCpu buildMountain(int form, int world);
 MeshCpu buildPart(int partType, int world);
 MeshCpu buildLantern();
 MeshCpu buildLanternPod();  // a twin lantern beside it
+MeshCpu buildLanternArm(int side, bool fromPod, float gap);  // the arm holding a twin lantern to the one inside it
 MeshCpu buildPip();         // a pip of the core's health on the lantern's rim
 MeshCpu buildBarrel(int upgrade);
 MeshCpu buildTower(int upgrade);

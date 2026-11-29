@@ -3,6 +3,8 @@
 // touch that begins on a control belongs to the UI until it ends. Every control is recorded for the layout lint and
 // for the flow test, which finds controls by label.
 
+#include <cstring>
+
 #include "game/hud.h"
 
 namespace g2 {
@@ -29,6 +31,8 @@ public:
     bool toggle(const char* label, const Rect& r, bool& value, float textScale = 1.0f);
     // Fires once after being held for `seconds`; `progress` 0..1 while held.
     bool holdButton(const char* label, const Rect& r, float seconds, float dt, float& progress);
+    // The control a finger is down on now (the one it began on, wherever it has slid): OVERCHARGE's CHARGE.
+    bool holding(const char* label) const { return activeDown_ && !std::strcmp(activeLabel_, label); }
     void text(const char* s, float x, float y, float sizeDp, u32 color, Align align = Align::Center, float alpha = 1.0f);
     void panel(const Rect& r, float radiusDp, float alpha = 0.86f);
     // A HUD element for the layout lint (the boon tray, the tide counter): inside the safe area and clear of the others.

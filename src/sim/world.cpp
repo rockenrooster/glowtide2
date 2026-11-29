@@ -246,9 +246,10 @@ void World::init(const LevelDef& d, u64 noiseSeed) {
     fizzleCount = 0;
     comboShown = 0;
     pulseCharge = 1;
-    stillT = bankT = 0;
+    bankT = 0;
     bank = 0;
-    lastLauncherX = 0;
+    charging = false;
+    missAcc = 0;
     rng_.reseed(def.seed ^ hash64(noiseSeed + 0x51ED27u), 0x2545F4914F6CDD1DULL);
     for (int g = 0; g < def.gateCount; ++g) {
         const Gate& G = def.gates[g];
@@ -361,6 +362,7 @@ i64 World::wispPower() const {
     i64 p = maxv<i64>(1, def.P);
     if (rank(kURadiant)) p = satMul(p, i64(kUpgrades[kURadiant].power[ri(kURadiant)] * over(kURadiant)));
     if (pw(kPwGiant) || pw(kPwFrenzy)) p = satMul(p, 2);  // power-ups
+    if (pw(kPwDrift)) p = satMul(p, 2);  // DRIFT: half the speed, twice the hit
     return p;
 }
 
@@ -701,6 +703,9 @@ int World::emitShot(float x, float z, i64 power, int kind, u32 sflags, float spe
         }
     }
     if (kind == 0) {  // the lantern's wisps carry what the power-ups give
+        s.vz[i] *= wispSpeedK();  // TURBO, DRIFT (marked for their look)
+        if (pw(kPwTurbo)) s.state[i] |= kSsTurbo;
+        if (pw(kPwDrift)) s.state[i] |= kSsDrift;
         if (pw(kPwStarfall) && !(s.state[i] & kSsStar)) {
             s.state[i] |= kSsStar;
             s.power[i] = s.power0[i] = satMul(power, i64(kUpgrades[kULucky].extra[0]));
@@ -726,13 +731,22 @@ int World::emitShot(float x, float z, i64 power, int kind, u32 sflags, float spe
 void World::fire() {
     const float dt = kTick;
     shotCredit = minv(1.0f, shotCredit + fireRate() * dt);
-    // OVERCHARGE (PROGRESSION 2): held still while firing, the lantern banks its shots (three seconds at most) and
-    // glows; moved, or its finger lifted, it looses them as comets, a quarter stronger, that burst at every gate
+    // OVERCHARGE (PROGRESSION 2; the owner, 2026-11-28: "you should have to manually charge a shot, which pauses
+    // bullets until you let go"): held (the HUD's CHARGE button, Shift), the lantern stops firing and charges its shots,
+    // three seconds of fire at most, and glows; let go, it looses them as one comet a lantern, a quarter stronger, that
+    // pierces armour. Never by itself (it once banked whenever the lantern stood still, and the fire seemed to pause).
     if (def.overcharge) {
-        const float speed = std::fabs(launcherX - lastLauncherX) / dt;
-        lastLauncherX = launcherX;
-        stillT = firing && speed < 0.6f ? stillT + dt : 0.0f;
-        if (bank > 0 && (!firing || speed > 2.0f)) {
+        if (charging) {
+            if (bankT < 3.0f && shotCredit >= 1.0f) {
+                shotCredit -= 1.0f;
+                if (missRate > 0 && (missAcc += missRate) >= 1.0f) missAcc -= 1.0f;  // a missed shot charges nothing
+                else bank = satAdd(bank, satMul(wispPower(), lanternCount()));
+                bankT = minv(3.0f, bankT + 1.0f / maxv(0.5f, fireRate()));
+                if (tickCount % 15 == 0 || bankT >= 3.0f) addEvent(kEvBank, launcherX, kMuzzleZ, 0, 0, i64(bankT / 3.0f * 100.0f));
+            }
+            return;  // the stream waits while it charges
+        }
+        if (bank > 0) {
             const int n = lanternCount();
             const i64 p = maxv<i64>(1, satMul(bank, 5) / 4 / n);
             for (int k = 0; k < n; ++k) {
@@ -741,13 +755,6 @@ void World::fire() {
             }
             addEvent(kEvComet, launcherX, kMuzzleZ, n, 0, p);
             bank = 0, bankT = 0;
-        }
-        if (firing && stillT >= 0.5f && bankT < 3.0f && shotCredit >= 1.0f) {
-            shotCredit -= 1.0f;
-            bank = satAdd(bank, satMul(wispPower(), lanternCount()));
-            bankT += 1.0f / maxv(0.5f, fireRate());
-            if (tickCount % 15 == 0) addEvent(kEvBank, launcherX, kMuzzleZ, 0, 0, i64(bankT / 3.0f * 100.0f));
-            return;
         }
     }
     if (!firing || shotCredit < 1.0f) return;
@@ -761,8 +768,12 @@ void World::fire() {
         for (int f = 0; f < fan; ++f) {
             const int j = f == 0 ? 0 : ((f & 1) ? (f + 1) / 2 : -(f / 2));
             const float a = float(j) * spread;
+            if (missRate > 0 && (missAcc += missRate) >= 1.0f) {  // the bake's missed shot (PROGRESSION 6)
+                missAcc -= 1.0f;
+                continue;
+            }
             const int i = emitShot(lx + rng_.range(-0.07f, 0.07f), kMuzzleZ, j == 0 ? p : maxv<i64>(1, p * 2 / 3), 0, 0, tune.wispSpeed * dcos(a));
-            if (i >= 0 && j != 0 && s.born[i] == tickCount) s.tx[i] = tune.wispSpeed * dsin(a);  // a fan stream keeps its slant
+            if (i >= 0 && j != 0 && s.born[i] == tickCount) s.tx[i] = tune.wispSpeed * wispSpeedK() * dsin(a);  // a fan stream keeps its slant
         }
     }
     addEvent(kEvFire, launcherX, kMuzzleZ, n, fan);
@@ -1656,6 +1667,7 @@ void World::tick(const Input& in) {
     launcherX += (target - launcherX) * smooth_;
     launcherX = clampv(launcherX, aimMin(), aimMax());
     firing = in.firing;
+    charging = in.charge && def.overcharge;
     if (def.ability) {  // PULSE (PROGRESSION 2): recharges in twelve seconds
         pulseCharge = minv(1.0f, pulseCharge + dt / 12.0f);
         if (in.ability) pulse();

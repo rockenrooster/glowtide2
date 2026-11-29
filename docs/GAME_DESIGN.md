@@ -513,7 +513,10 @@ part of the bake's output and its contract.
 ### 12.6 The bake and its contracts
 
 The bake (TS 3.8) lays each level, plays it with bots and sizes `U`, `P`, `H` and the upgrade health so the level
-meets its contract. A level ships only when every line holds:
+meets its contract. **Since 2026-11-28 the contract past the tutorial is the difficulty curve (PROGRESSION 6):** greedy
+wins two runs in three while missing the level's slack of its shots (0.10-0.40), with the strongest enemy that allows;
+lines 2 and 3 below hold for the tutorial (1-10) only (the owner wants harder levels past it), and every level of the
+600 is checked winnable by greedy (`--sim verify`). The original contract, each line held:
 
 1. **Winnable:** `greedy` (best line, upgrades by worth) wins on every one of its seeds.
 2. **Margin:** the factor by which the enemy (waves and flow) can be made stronger and `greedy` still wins: world 1 ≥
@@ -598,8 +601,9 @@ fallen mountain, glides to the next lane. World change: a flight across the map 
 ### 14.4 Cards
 
 The first time an enemy, upgrade, mountain form or gate kind appears, a card slides in from the side: its picture
-(the 3D model), name, one line ("Armoured: weak shots bounce off"). The game runs at 30% speed for 1.2 s while it
-shows, then the card shrinks into the corner and goes. Never twice. The Armory keeps them.
+(the 3D model), name, one line ("Armoured: weak shots bounce off"). The game keeps its full speed (it once ran at 30%
+for 1.2 s; the owner, 2026-11-28: it read as the frame rate dropping, "not on purpose"), then the card shrinks into the
+corner and goes. Never twice. The Armory keeps them.
 
 ---
 
@@ -674,7 +678,7 @@ colour-blind-safe gate shapes (15.4); haptics off.
 | `fight` | 0.15 in world 1 to 0.35 in world 10 | The share of greedy's output the enemy cancels |
 | Thresholds | 75, 50, 25% | |
 | Tower rebuild | 12 s at half pips | |
-| Card slow-motion | 30% speed for 1.2 s | |
+| Card slow-motion | none (was 30% speed for 1.2 s) | |
 
 ---
 

@@ -72,6 +72,7 @@ private:
     int tier_ = 1;
     // models
     int lamp_ = -1;
+    int armMain_[2] = {-1, -1}, armPod_[2] = {-1, -1};  // twin lanterns' arms: [0] left, [1] right
     int lantern_ = -1, pod_ = -1, pip_ = -1, lintel_ = -1, barrier_ = -1, snuffer_ = -1, ring_ = -1, mine_ = -1, spikes_ = -1, bumper_ = -1;
     int barrel_[sim::kUCount] = {}, tower_[sim::kUCount] = {}, ally_[sim::kUCount] = {}, ammo_[sim::kUCount] = {};
     int post_[sim::kGateKinds] = {}, geode_[7] = {};

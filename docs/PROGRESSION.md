@@ -21,7 +21,7 @@ the teach layouts). A change to the progression starts here.
    symbol at a time, each when the player has the numbers to use it.
 5. **One idea per level.** A level has one main idea (its recipe or a headline) and at most one twist. Older
    mechanics rotate back in, about one level in four, never three at once.
-6. **Mechanics pull against each other.** Overcharge rewards standing still and the mountain's bombs punish it; enemy
+6. **Mechanics pull against each other.** Overcharge trades your stream for one comet and the mountain's bombs punish a lantern that stands still; enemy
    gates make a gate a risk; locks ask for an exact number when every other gate asks for more; power-ups pull the
    lantern off its line for a few seconds of something special.
 7. **The first ten are the tutorial.** Hand-made, each its own idea, every gloom one shot (1 HP).
@@ -42,7 +42,7 @@ the teach layouts). A change to the progression starts here.
 | 10 | the calculator | Fortress |
 | **11** | **PULSE**, the active ability: tap with a second finger, a wave of light clears the low lane; it recharges | teach |
 | 12 | reservoirs | |
-| **14** | **OVERCHARGE**: hold still to bank your fire, move to loose a comet | teach |
+| **14** | **OVERCHARGE**: hold the CHARGE button and your fire stops and charges (three seconds at most); let go and it flies as one comet, a quarter stronger, that pierces armour (the owner, 2026-11-28: "you should have to manually charge a shot, which pauses bullets until you let go") | teach |
 | **17** | **FORMULA ROWS**: gates that spell an equation in a row ((x+3), then ², then ÷2); pass them in order for a bonus | teach |
 | 18 | √x | |
 | **23** | **THE MOUNTAIN FIGHTS BACK**: bombs lobbed at the lantern, a ring where each lands | teach |
@@ -159,16 +159,46 @@ level from 6, each with a first-meeting card; a level offers one to three, the n
 
 ## 6. Difficulty
 
-- The bake sizes each level so greedy wins with the world's margin and the novice wins its share (GD 12.6); a teach
-  level with twice the margin: the player must not fail the level that shows them something new.
+The owner (2026-11-28): "It's okay to have easy levels. But once we get past the tutorial levels they should become
+harder like minimum only beatable while missing 20% or lower of most optimal shots. We may need to design difficulty
+progression and easy spots and difficult spots so it flows well and it is always interesting and a challenge at some
+points." Before it: "make sure all of the levels are beatable by a perfect bot".
+
+- **Slack** is a level's difficulty: the share of the best play's shots a player can miss and still win. The best play
+  is greedy's (the strongest bot: it reads the gates along every line and takes the best); a missed shot is a wisp lost
+  as it leaves the lantern, spread evenly (`World::missRate`; `--miss` on the headless tool's run and trace).
+  `levelSlack()` in `src/sim/levels.cpp` is the curve.
+- **The tutorial (1-10)** stays easy: sized as before (greedy wins with the world's margin, the novice its share).
+- **Past it** the bake sizes a level so greedy wins two runs in three while missing the level's slack, with the
+  strongest enemy that allows, and within 1.6 T (the strongest enemy otherwise came as a grind); under 0.3 it pushes
+  the level to its edge (while greedy still wins missing 15 points more, the enemy grows a step). The mountain: greedy,
+  missing nothing, finishes near 0.8 T (missing its slack, about T). The novice no longer has to win past the tutorial.
+- **The curve** (softened at the owner's word, 2026-11-28: "soften curve"). Each world tightens from its first level to
+  its Titan (DAWNREACH 0.26 to 0.22, EMBERDEEP 0.23 to 0.21, a little lower each world after). Inside it every ten
+  levels breathe:
+
+  | Local level, mod 10 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 0 (Fortress) |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | Slack | +0.12, a breather | +0.06 | +0.03 | +0.01 | 0 | −0.01 | +0.04, a rest | −0.02 | −0.04 | −0.05 |
+
+  Hard spikes (locals 9, 19, 29, 39, 49, 58) −0.03 more; a headline's teach level at least 0.40 and the level after it
+  at least 0.30 (the player must not fail the level that shows something new); a Titan 0.15; never under 0.15. Levels
+  11-100: teach levels 0.40, breathers 0.34-0.37, most levels 0.20-0.30, the Fortresses 0.17-0.20, the hard spikes and
+  the Titan 0.15-0.18.
+- **Every level winnable.** `--sim verify` plays greedy three times on every level at full aim; a level passes when it
+  wins two. `--sim verifyfix` eases one that does not: its enemy and its mountain together, ten times a step until
+  greedy wins, back up by halves to the strongest that passes, then the mountain alone back up as far as greedy still
+  wins (so the fight keeps its length); it writes the table (flag 2). Levels 101-600 keep their old sizing, scaled where
+  they could not be won, until they are balanced to the curve. The formula's estimate of the stream is far off on many
+  of them (163 had 1,500 times the enemy greedy could hold), which the balancing pass will meet.
 - Power-ups and jackpots are bonuses: the bots do not count on them, so the bake does not size the enemy for them.
-- Hard spikes every 8-12 levels, never on a teach level or the level after it. The first ten keep every gloom at 1 HP.
+- The first ten keep every gloom at 1 HP.
 
 ## 7. Teaching
 
-- Each headline, symbol and power-up has a first-meeting card (as gates and enemies do), at 30% speed.
+- Each headline, symbol and power-up has a first-meeting card (as gates and enemies do); the game keeps its speed.
 - Each headline's teach level has its own layout:
-  - Overcharge: a ×5 straight ahead and nothing else to aim at, so standing still is natural.
+  - Overcharge: a ×3 then a ×5 straight ahead and nothing else to aim at, the CHARGE button glowing: one comet through both.
   - Pulse: a swarm that reaches the low lane on purpose, the button glowing ready.
   - Formula rows: one column of (x+3), ², ÷2 straight ahead; the bonus banner the first time through.
   - Lane shapes: a bottleneck where every gate is in reach, then a bulge with gates at its edges.
