@@ -29,7 +29,7 @@ game, network or co-op comes along.
 |---|---|
 | `scripts\*.ps1` (env, fetch-deps, build-desktop, run-desktop, test, build-android, deploy, bench, capture, lifecycle, flow, save, backkey, coldstart, matrix, picture, release-check, release-key, soak, flash-audit, simhash, find-wireless-adb, build-web) | Copy; drop `coop-pc.ps1`, `serve-web.ps1`, `serve_web.mjs` (no co-op; no local server while banned) |
 | `CMakeLists.txt`, `cmake\`, `.gitignore`, `.gitattributes`, `.github\workflows\release.yml` | Copy; remove ENet and the net targets |
-| `android\` (Gradle project, `SquadrantActivity.java`, `ApkUpdater.java`, `ApkInstallReceiver.java`) | Copy; **portrait** in the manifest; drop the local-network permission and multicast lock |
+| `android\` (Gradle project, `SquadrantActivity.java`, `ApkUpdater.java`, `ApkFileProvider.java`) | Copy; **portrait** in the manifest; drop the local-network permission and multicast lock |
 | `web\shell.html`, `manifest.webmanifest`, `_headers`, icons | Copy; portrait; keep full screen on the first touch and the iPhone hint (the owner's rule); drop `net.js` and `netlify\` |
 | `src\core\` | Copy (`tuning.*` reads the pack's table; `png_decode.*` for textures) |
 | `src\platform\` | Copy |

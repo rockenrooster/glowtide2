@@ -331,6 +331,12 @@ webapp". Opus 5.5 does everything (D2): code, models, effects, sound, music. No 
   on (the repository's four `G2_*` secrets), so the in-app updater installs each new build over the last, progress
   kept. Builds 1-19 were signed with a key made for each run: a phone holding one must uninstall it once (its progress
   goes with it) and install a signed build.
+- **The updater reopens the game** (2026-11-30, your note: "the android updater doesn't seem to successfully re-launch
+  the app after an update"; KITTEN SNACKS' fix ported): the checked APK now opens in Android's own installer
+  (ACTION_VIEW through `ApkFileProvider`, a tiny read-only provider of `cache/updates`) instead of a PackageInstaller
+  session. Android closes the game to replace it and lets no app open itself afterwards; the installer's screen stays
+  and ends on "App installed" with **Open**, which brings the game straight back. `ApkInstallReceiver` is gone. Tried
+  on the emulator: a release build numbered 33 with the release key, UPDATE, Update, Open: build 34 came up on HOME.
 - No local web server was started (your ban): the browser build was not tried on the PC.
 
 ## The bake
